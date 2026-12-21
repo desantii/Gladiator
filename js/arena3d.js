@@ -11,7 +11,7 @@
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  const state = { speed: 1, bigOnly: false, gen: 0, game: null, figures: new Map(), busy: 0 };
+  const state = { speed: 1, slow: 1, bigOnly: false, gen: 0, game: null, figures: new Map(), busy: 0 };
   const AI_NAMES = ['Spartacus', 'Crixus', 'Flamma', 'Priscus', 'Verus', 'Tetraites'];
 
   // ------------------------------------------------------------------ three.js scene
@@ -273,7 +273,7 @@
   const wait = (ms) => new Promise((r) => setTimeout(r, ms * state.speed));
   const ease = (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
   function tween(ms, fn) {
-    const dur = ms * state.speed;
+    const dur = ms * state.speed * state.slow;
     if (dur < 16) { fn(1); return Promise.resolve(); }
     return new Promise((resolve) => {
       const t0 = performance.now();
@@ -423,6 +423,7 @@
       return { m, start };
     });
     banner('PACK HUNT!', `${esc(att.p.name)}'s hounds strike · +${D.RULES.packBonus} damage, armor ignored`, 'pack');
+    play('growl');
     const end = tgt.group.position.clone().setY(0.6);
     await tween(700, (t) => {
       for (const d of dogs) {
@@ -432,6 +433,203 @@
       }
     });
     for (const d of dogs) scene.remove(d.m);
+  }
+
+
+  // ------------------------------------------------------------------ sound (synthesised with Web Audio, off until the viewer turns it on)
+  const audio = { ctx: null, on: false, master: null, noise: null, murmur: null };
+  function audioStart() {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return false;
+    if (!audio.ctx) {
+      const ctx = new AC();
+      audio.ctx = ctx;
+      audio.master = ctx.createGain();
+      audio.master.gain.value = 0.55;
+      audio.master.connect(ctx.destination);
+      const buf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      audio.noise = buf;
+    }
+    audio.ctx.resume();
+    return true;
+  }
+  function noise(dest, { type = 'bandpass', freq = 1000, q = 1, gain = 0.5, attack = 0.01, decay = 0.3, at = 0, sweep } = {}) {
+    const ctx = audio.ctx, t = ctx.currentTime + at;
+    const src = ctx.createBufferSource();
+    src.buffer = audio.noise;
+    src.loop = true;
+    const f = ctx.createBiquadFilter();
+    f.type = type;
+    f.frequency.setValueAtTime(freq, t);
+    if (sweep) f.frequency.exponentialRampToValueAtTime(sweep, t + attack + decay);
+    f.Q.value = q;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + attack + decay);
+    src.connect(f).connect(g).connect(dest || audio.master);
+    src.start(t, Math.random());
+    src.stop(t + attack + decay + 0.05);
+  }
+  function tone(freq, { type = 'sine', gain = 0.3, attack = 0.005, decay = 0.4, at = 0, to } = {}) {
+    const ctx = audio.ctx, t = ctx.currentTime + at;
+    const o = ctx.createOscillator();
+    o.type = type;
+    o.frequency.setValueAtTime(freq, t);
+    if (to) o.frequency.exponentialRampToValueAtTime(to, t + attack + decay);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + attack + decay);
+    o.connect(g).connect(audio.master);
+    o.start(t);
+    o.stop(t + attack + decay + 0.05);
+  }
+  const sfx = {
+    whoosh(slow) { noise(null, { freq: 500, sweep: 2400, q: 2, gain: 0.25, attack: 0.08, decay: slow ? 0.6 : 0.25 }); },
+    steel(heavy) { // a clang: a short bright noise burst plus inharmonic metallic partials
+      noise(null, { type: 'highpass', freq: 2500, gain: 0.5, attack: 0.002, decay: 0.07 });
+      for (const f of [523, 1311, 2203, 3144]) tone(f * (0.97 + Math.random() * 0.06), { type: 'triangle', gain: heavy ? 0.16 : 0.1, decay: heavy ? 1.1 : 0.55 });
+    },
+    thud() { tone(130, { to: 38, gain: 0.6, decay: 0.55 }); noise(null, { type: 'lowpass', freq: 400, gain: 0.35, decay: 0.3 }); },
+    swish() { noise(null, { freq: 1800, sweep: 700, q: 1.5, gain: 0.18, attack: 0.04, decay: 0.2 }); },
+    coin() { for (let i = 0; i < 6; i++) tone(2600 + Math.random() * 500, { gain: 0.09, decay: 0.08, at: i * 0.14 }); },
+    coinLand(heads) { tone(heads ? 3135 : 2349, { gain: 0.22, decay: 1.2 }); tone(heads ? 4186 : 2793, { gain: 0.12, decay: 1.0, at: 0.02 }); },
+    roar(level = 1, dur = 1.6) { // the crowd: two bands of noise swelling and fading
+      noise(null, { freq: 650, q: 0.7, gain: 0.35 * level, attack: 0.35, decay: dur });
+      noise(null, { freq: 1500, q: 0.9, gain: 0.18 * level, attack: 0.3, decay: dur * 0.9 });
+    },
+    boo() { tone(180, { type: 'sawtooth', to: 120, gain: 0.05, attack: 0.3, decay: 1.2 }); noise(null, { freq: 400, q: 1.2, gain: 0.25, attack: 0.3, decay: 1.2 }); },
+    stones() { for (let i = 0; i < 14; i++) noise(null, { type: 'highpass', freq: 1800 + Math.random() * 1500, gain: 0.3, attack: 0.002, decay: 0.04, at: 0.25 + Math.random() * 0.8 }); },
+    arrows() { for (let i = 0; i < 8; i++) noise(null, { freq: 3000, sweep: 900, q: 3, gain: 0.15, attack: 0.03, decay: 0.18, at: Math.random() * 0.6 }); for (let i = 0; i < 6; i++) tone(220, { to: 90, gain: 0.25, decay: 0.08, at: 0.7 + Math.random() * 0.3 }); },
+    growl() { for (const at of [0, 0.25]) tone(95, { type: 'sawtooth', to: 70, gain: 0.18, attack: 0.03, decay: 0.35, at }); tone(320, { type: 'square', to: 190, gain: 0.08, decay: 0.12, at: 0.55 }); tone(300, { type: 'square', to: 180, gain: 0.08, decay: 0.12, at: 0.75 }); },
+    heartbeat() { tone(60, { gain: 0.5, decay: 0.15 }); tone(55, { gain: 0.4, decay: 0.18, at: 0.22 }); },
+    fanfare() { [[392, 0], [523, 0.18], [659, 0.36], [784, 0.54]].forEach(([f, at]) => { tone(f, { type: 'sawtooth', gain: 0.07, attack: 0.03, decay: at === 0.54 ? 1.1 : 0.22, at }); tone(f / 2, { type: 'triangle', gain: 0.06, decay: 0.3, at }); }); },
+    ghost() { tone(440, { type: 'sine', to: 220, gain: 0.08, attack: 0.2, decay: 1.0 }); tone(466, { type: 'sine', to: 233, gain: 0.06, attack: 0.25, decay: 1.0 }); },
+  };
+  function play(name, ...args) { if (audio.on && audio.ctx) { try { sfx[name](...args); } catch (e) { /* audio is optional */ } } }
+  function setMurmur(on) { // the crowd's constant background murmur while sound is on
+    if (!audio.ctx) return;
+    if (on && !audio.murmur) {
+      const ctx = audio.ctx;
+      const src = ctx.createBufferSource();
+      src.buffer = audio.noise; src.loop = true;
+      const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 520; f.Q.value = 0.6;
+      const g = ctx.createGain(); g.gain.value = 0.045;
+      const lfo = ctx.createOscillator(); lfo.frequency.value = 0.13;
+      const lg = ctx.createGain(); lg.gain.value = 0.02;
+      lfo.connect(lg).connect(g.gain);
+      src.connect(f).connect(g).connect(audio.master);
+      src.start(); lfo.start();
+      audio.murmur = { src, lfo };
+    } else if (!on && audio.murmur) {
+      audio.murmur.src.stop(); audio.murmur.lfo.stop(); audio.murmur = null;
+    }
+  }
+
+  // ------------------------------------------------------------------ flying weapons, sparks and slow motion
+  const iconCache = new Map();
+  function weaponIcon(key) {
+    if (iconCache.has(key)) return iconCache.get(key);
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const g = c.getContext('2d');
+    const tex = new THREE.CanvasTexture(c);
+    tex.encoding = THREE.sRGBEncoding;
+    const ring = () => { g.lineWidth = 7; g.strokeStyle = '#d4a63a'; g.beginPath(); g.arc(64, 64, 59, 0, Math.PI * 2); g.stroke(); tex.needsUpdate = true; };
+    g.fillStyle = '#2b2018'; g.beginPath(); g.arc(64, 64, 60, 0, Math.PI * 2); g.fill();
+    if (FACES[key]) {
+      const img = new Image();
+      img.onload = () => {
+        const W = img.naturalWidth, H = img.naturalHeight;
+        const sx = W * 0.2, sy = H * 0.25, sw = W * 0.6, sh = H * 0.38;
+        g.save(); g.beginPath(); g.arc(64, 64, 58, 0, Math.PI * 2); g.clip();
+        const scale = Math.max(128 / sw, 128 / sh);
+        g.drawImage(img, sx, sy, sw, sh, 64 - (sw * scale) / 2, 64 - (sh * scale) / 2, sw * scale, sh * scale);
+        g.restore(); ring();
+      };
+      img.src = FACES[key];
+    } else { // fists
+      g.font = '64px serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('👊', 64, 70); ring();
+    }
+    ring();
+    iconCache.set(key, tex);
+    return tex;
+  }
+  function strikeKeys(p) {
+    const ws = p.glad.equipped.filter((c) => D.CARDS[c.key].type === 'weapon').map((c) => c.key);
+    return ws.length ? ws : ['fists'];
+  }
+  function sparks(pos, color, count = 22) {
+    const geo = new THREE.BufferGeometry();
+    const pts = new Float32Array(count * 3), vel = [];
+    for (let i = 0; i < count; i++) {
+      pts.set([pos.x, pos.y, pos.z], i * 3);
+      vel.push(new THREE.Vector3((Math.random() - 0.5) * 3, Math.random() * 2.5, (Math.random() - 0.5) * 3));
+    }
+    geo.setAttribute('position', new THREE.BufferAttribute(pts, 3));
+    const mat = new THREE.PointsMaterial({ color, size: 0.12, transparent: true });
+    const p = new THREE.Points(geo, mat);
+    scene.add(p);
+    tween(420, (t) => {
+      for (let i = 0; i < count; i++) {
+        const v = vel[i];
+        pts[i * 3] = pos.x + v.x * t; pts[i * 3 + 1] = pos.y + v.y * t - 2.5 * t * t; pts[i * 3 + 2] = pos.z + v.z * t;
+      }
+      geo.attributes.position.needsUpdate = true;
+      mat.opacity = 1 - t;
+    }).then(() => { scene.remove(p); geo.dispose(); mat.dispose(); });
+  }
+  // The attacker's weapons fly at the target: they strike home on a hit, sail past on a miss.
+  async function flyWeapons(att, tgt, { hit, heavy, kill }) {
+    const keys = strikeKeys(att.p);
+    const from = att.group.position.clone().setY(1.8);
+    const to = tgt.group.position.clone().setY(1.5);
+    const sideDir = new THREE.Vector3().subVectors(to, from).cross(new THREE.Vector3(0, 1, 0)).normalize();
+    const sprites = keys.map((k, i) => {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: weaponIcon(k), transparent: true }));
+      sp.scale.setScalar(kill ? 1.1 : 0.85);
+      sp.position.copy(from);
+      scene.add(sp);
+      const off = (i - (keys.length - 1) / 2) * 0.6;
+      const end = hit ? to.clone().add(sideDir.clone().multiplyScalar(off * 0.4)) : to.clone().add(sideDir.clone().multiplyScalar(1.8 + off)).setY(1.1);
+      return { sp, start: from.clone().add(sideDir.clone().multiplyScalar(off)), end, spin: (i % 2 ? -1 : 1) * (kill ? 2 : 4) };
+    });
+    play('whoosh', kill);
+    await tween(kill ? 520 : 360, (t) => {
+      for (const s of sprites) {
+        s.sp.position.lerpVectors(s.start, s.end, ease(t));
+        s.sp.position.y += Math.sin(t * Math.PI) * 0.6;
+        s.sp.material.rotation = s.spin * t * Math.PI;
+      }
+    });
+    if (hit) { play('steel', heavy || kill); sparks(to, kill ? 0xff5a3a : 0xffd37a, kill ? 40 : 22); }
+    else play('swish');
+    await tween(220, (t) => { for (const s of sprites) { s.sp.material.opacity = 1 - t; if (!hit) s.sp.position.y -= 0.02; } });
+    for (const s of sprites) { scene.remove(s.sp); s.sp.material.dispose(); }
+  }
+  // Slow motion for killing blows: time stretches, colours drain and the camera pushes in.
+  function slowMo(on, att, tgt) {
+    if (on) {
+      state.slow = reduceMotion ? 1 : 2.6;
+      document.body.classList.add('slowmo');
+      if (att && tgt && !reduceMotion) {
+        // Side-on view of the blow: both fighters in frame, camera on the arena-centre side of the line between them.
+        const A = att.group.position.clone().setY(0), T = tgt.group.position.clone().setY(0);
+        const mid = A.clone().lerp(T, 0.55);
+        const line = T.clone().sub(A).normalize();
+        let perp = new THREE.Vector3(-line.z, 0, line.x);
+        if (mid.clone().add(perp).length() > mid.clone().sub(perp).length()) perp.negate();
+        const span = A.distanceTo(T);
+        cam.focus = { target: mid.clone().setY(1.4), pos: mid.clone().add(perp.multiplyScalar(4 + span * 0.7)).setY(2.6) };
+      }
+      play('heartbeat');
+    } else {
+      state.slow = 1;
+      document.body.classList.remove('slowmo');
+    }
   }
 
   // ------------------------------------------------------------------ hooking the engine
@@ -445,15 +643,17 @@
       if (!live(gen)) return new Promise(() => {});
       const fa = figOf(a), ft = figOf(t);
       const final = !!(opt && opt.final);
-      current = { a: fa, t: ft, lunged: false, final };
+      const prev = current; // a Furor Mortis counter-attack runs inside the killing blow
+      const cur = { a: fa, t: ft, lunged: false, final };
+      current = cur;
       setFocus(fa, ft);
       if (final) banner('FUROR MORTIS', `${esc(a.name)} strikes back with a dying breath`, 'crit');
-      else if (!state.bigOnly && a.glad.alive && fa && ft) { await lunge(fa, ft, false); current.lunged = true; }
+      else if (!state.bigOnly && a.glad.alive && fa && ft) { await lunge(fa, ft, false); cur.lunged = true; }
       const res = await oResolve(a, t, opt);
-      if (current && current.lunged) await retreat(fa);
-      if (!res.hit && big(false)) { floatText(ft, 'DODGE', 'miss'); await sidestep(ft); }
-      current = null;
-      setFocus(null);
+      if (cur.lunged) await retreat(fa);
+      if (!res.hit && big(false) && fa && ft) { const fly = flyWeapons(fa, ft, { hit: false }); floatText(ft, 'DODGE', 'miss'); await Promise.all([fly, sidestep(ft)]); }
+      current = prev;
+      setFocus(prev ? prev.a : null, prev ? prev.t : null);
       return res;
     };
 
@@ -465,10 +665,15 @@
         if (src && src.killer && current && current.t === fig && !src.hades) {
           const lethal = p.glad.vita - dmg <= 0;
           if (!current.lunged && big(lethal || current.auto) && !current.final && current.a && current.a.p.glad.alive) { await lunge(current.a, fig, current.auto); current.lunged = true; }
+          if (lethal) slowMo(true, current.a, fig);
+          if (current.a) await flyWeapons(current.a, fig, { hit: true, heavy: current.auto, kill: lethal });
           if (current.auto) { floatText(fig, 'AUTO-HIT', 'crit'); }
           floatText(fig, `−${dmg}`, lethal ? 'kill' : 'hit');
+          if (lethal) play('roar', 1.1, 2.2);
           await shake(fig);
+          if (lethal) { await wait(250); slowMo(false); }
         } else if (src && src.hades) {
+          play('ghost');
           floatText(fig, `−${dmg}`, 'hades');
           await shake(fig, 0x4b2a7a);
         } else if (src && src.crowd) {
@@ -490,9 +695,11 @@
       if (!fig) return;
       if (p.glad.alive) {
         floatText(fig, 'SPARED!', 'heal');
+        play('roar', 0.9, 1.4);
         await glow(fig, 0xf0c95c);
       } else if (!fig.fallen) {
         floatText(fig, 'ELIMINATED', 'kill');
+        play('thud');
         await layDown(fig);
       }
     };
@@ -503,6 +710,8 @@
       const archers = g.turn === D.RULES.archerTurn;
       banner(archers ? "THE EMPEROR'S ARCHERS" : 'THE CROWD GROWS RESTLESS', archers ? 'Every living Gladiator loses 30 VITA' : 'Stones rain down: every living Gladiator loses 10 VITA', 'crowd');
       cam.focus = { target: new THREE.Vector3(0, 1, 0), yaw: cam.yaw, dist: 19, height: 11 };
+      play('roar', 0.8, 1.2);
+      play(archers ? 'arrows' : 'stones');
       await volley(archers ? 'arrows' : 'stones', g.living().map(figOf).filter(Boolean));
       const r = await oCrowd();
       cam.focus = null;
@@ -542,7 +751,10 @@
       async showFlip(label, heads) {
         if (!live(gen)) return never();
         banner('THE SACRED COIN', `${esc(label)}`, 'coin');
+        play('coin');
         await flipCoin(heads);
+        play('coinLand', heads);
+        if (!heads && /Emperor/.test(label)) play('boo');
         banner(heads ? 'HEADS' : 'TAILS', esc(label), heads ? 'heal' : 'kill');
         await wait(500);
       },
@@ -561,6 +773,8 @@
         const w = g.players.find((p) => p.glad && p.glad.alive);
         banner(w ? `${esc(w.name)} WINS ARENA ${g.arena}` : `NO WINNER IN ARENA ${g.arena}`, w ? `${esc(D.GLADIATORS[w.glad.key].name)} · ${'🌿'.repeat(w.laurels)}` : 'Nobody is left standing', 'win');
         if (w) glow(state.figures.get(w), 0xf0c95c, 1600);
+        play('roar', 1.2, 2.4);
+        play('fanfare');
         await wait(2600);
       },
     };
@@ -575,6 +789,7 @@
 
   function start() {
     state.gen += 1;
+    slowMo(false);
     const gen = state.gen;
     clearFigures();
     $('ticker').innerHTML = '';
@@ -650,6 +865,12 @@
   $('btn-again').onclick = start;
   $('btn-orbit').onclick = () => { cam.auto = !cam.auto; $('btn-orbit').setAttribute('aria-pressed', String(cam.auto)); };
   $('btn-orbit').setAttribute('aria-pressed', String(cam.auto));
+  $('btn-sound').onclick = () => {
+    if (!audio.on) { if (!audioStart()) { $('btn-sound').textContent = 'No sound support'; return; } audio.on = true; setMurmur(true); play('roar', 0.7, 1.2); }
+    else { audio.on = false; setMurmur(false); }
+    $('btn-sound').setAttribute('aria-pressed', String(audio.on));
+    $('btn-sound').textContent = audio.on ? '🔊 Sound on' : '🔇 Sound off';
+  };
 
   resize();
   requestAnimationFrame(frame);

@@ -76,6 +76,11 @@
     #end .box { background: #221912; border: 1px solid var(--bronze); border-radius: 12px; padding: 20px; max-width: 420px; text-align: center; }
     #end h2 { font: bold 22px var(--display); color: var(--bronze2); margin: 0 0 8px; }
     .hint { position: fixed; right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(96px + env(safe-area-inset-bottom, 0px)); z-index: 4; font-size: 11px; color: var(--muted); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 3px 7px; }
+    /* Slow motion for killing blows: colours drain and the edges darken. */
+    #scene { transition: filter .35s ease; }
+    body.slowmo #scene { filter: saturate(.35) contrast(1.15) brightness(.9); }
+    body::after { content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 2; box-shadow: inset 0 0 0 0 rgba(0, 0, 0, 0); transition: box-shadow .35s ease; }
+    body.slowmo::after { box-shadow: inset 0 0 160px 60px rgba(0, 0, 0, .75); }
     @media (max-width: 560px) { .brand small { display: none; } .hud { min-width: 96px; font-size: 11px; } .hint { display: none; } }
     @media (prefers-reduced-motion: reduce) { .float { animation-duration: .01s; } .banner { transition: none; } }
   </style>
@@ -95,6 +100,7 @@
       <select id="speed"><option value="1.6">Slow</option><option value="1" selected>Normal</option><option value="0.5">Fast</option></select>
       <label class="tog"><input type="checkbox" id="bigonly"> Big moments only</label>
       <button class="btn ghost" id="btn-orbit" aria-pressed="true" title="Slowly circle the arena when nothing is happening">Orbit</button>
+      <button class="btn ghost" id="btn-sound" aria-pressed="false" title="Crowd, steel, coin and more. Off until you turn it on.">🔇 Sound off</button>
       <button class="btn" id="btn-start">New fight</button>
     </div>
   </header>
