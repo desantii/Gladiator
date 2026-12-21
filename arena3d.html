@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Gladiator 3D Arena</title>
+  <style id="arena-style">
+    /* Layout: a full-screen 3D arena; a slim control bar on top, labels float over the figures, the log runs along the bottom. */
+    :root {
+      color-scheme: dark;
+      --bg: #120c08;
+      --panel: rgba(26, 18, 12, 0.86);
+      --line: #4a3828;
+      --text: #f2e8d5;
+      --muted: #b4a387;
+      --bronze: #d4a63a;
+      --bronze2: #f0c95c;
+      --blood: #e0533f;
+      --heal: #8fd48a;
+      --hades: #b59ae0;
+      --display: Georgia, 'Times New Roman', serif;
+      --body: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 var(--body); overflow: hidden; }
+    [hidden] { display: none !important; }
+    .top { position: fixed; top: 0; left: 0; right: 0; z-index: 5; display: flex; gap: 8px 16px; align-items: center; flex-wrap: wrap;
+      padding-block: 8px; padding-top: calc(8px + env(safe-area-inset-top, 0px));
+      padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+      background: linear-gradient(var(--panel), rgba(26, 18, 12, 0.55)); border-bottom: 1px solid var(--line); }
+    .brand { font: bold 18px var(--display); letter-spacing: 4px; color: var(--bronze2); }
+    .brand small { font: 12px var(--body); letter-spacing: 0; color: var(--muted); margin-left: 6px; }
+    #status { color: var(--muted); font-size: 13px; flex: 1; min-width: 160px; }
+    #status b { color: var(--text); }
+    .ctl { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+    select { background: #2d2219; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; font: 13px var(--body); }
+    .btn { font: bold 13px var(--body); background: linear-gradient(#e2b64c, #b8892a); color: #2a1a07; border: 1px solid #f3d27a; border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+    .btn.ghost { background: transparent; color: var(--text); border-color: var(--line); font-weight: normal; }
+    .btn.ghost[aria-pressed="true"] { border-color: var(--bronze); color: var(--bronze2); }
+    .btn:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--bronze2); outline-offset: 2px; }
+    label.tog { display: inline-flex; gap: 5px; align-items: center; cursor: pointer; }
+    #scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: pan-y; cursor: grab; }
+    #huds { position: fixed; inset: 0; pointer-events: none; z-index: 3; overflow: hidden; }
+    .hud { position: absolute; left: 0; top: 0; min-width: 120px; max-width: 160px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px 7px; font-size: 12px; line-height: 1.25; }
+    .hud.active { border-color: var(--bronze); box-shadow: 0 0 12px rgba(240, 201, 92, 0.4); }
+    .hud.gone { opacity: 0.6; }
+    .hud .hn { font-weight: bold; display: flex; justify-content: space-between; gap: 6px; }
+    .hud .lr { font-size: 10px; letter-spacing: 1px; color: var(--heal); white-space: nowrap; }
+    .hud .lr .off { color: #5a4a38; }
+    .hud .hg { color: var(--bronze2); font-size: 11px; }
+    .hud .dead { color: var(--hades); }
+    .hud .hb { position: relative; height: 12px; margin-top: 3px; background: #0d0906; border-radius: 6px; overflow: hidden; }
+    .hud .hb i { position: absolute; inset: 0 auto 0 0; background: #c0392b; transition: width .35s ease; }
+    .hud .hb i.mid { background: #c9971f; } .hud .hb i.hi { background: #4f9a4b; }
+    .hud .hb b { position: relative; display: block; text-align: center; font-size: 10px; line-height: 12px; text-shadow: 0 1px 2px #000; font-variant-numeric: tabular-nums; }
+    .float { position: absolute; transform: translate(-50%, -50%); font: bold 22px var(--display); text-shadow: 0 2px 3px #000, 0 0 10px #000; animation: rise 1.5s ease-out forwards; white-space: nowrap; }
+    .float.hit { color: #ffb19f; } .float.kill { color: var(--blood); font-size: 26px; } .float.crit { color: var(--bronze2); font-size: 18px; margin-top: -26px; }
+    .float.miss { color: #cfd8e3; font-size: 18px; } .float.heal { color: var(--heal); } .float.hades { color: var(--hades); } .float.roll { color: var(--text); font-size: 15px; margin-top: -40px; }
+    @keyframes rise { 0% { opacity: 0; transform: translate(-50%, -30%) scale(.7); } 15% { opacity: 1; transform: translate(-50%, -60%) scale(1.1); } 100% { opacity: 0; transform: translate(-50%, -170%) scale(1); } }
+    .banner { position: fixed; left: 50%; top: 22%; transform: translate(-50%, -50%) scale(.8); z-index: 4; text-align: center; opacity: 0; pointer-events: none; transition: opacity .25s, transform .25s; max-width: calc(100vw - 32px); }
+    .banner.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+    .banner .bt { font: bold clamp(22px, 5vw, 40px) var(--display); letter-spacing: 3px; color: var(--bronze2); text-shadow: 0 3px 0 #000, 0 0 18px rgba(240, 201, 92, 0.45); text-wrap: balance; }
+    .banner .bs { margin-top: 4px; color: var(--text); font-size: 14px; text-shadow: 0 1px 3px #000; }
+    .banner.kill .bt, .banner.crit .bt { color: #ff8c75; text-shadow: 0 3px 0 #000, 0 0 18px rgba(224, 83, 63, 0.5); }
+    .banner.heal .bt { color: var(--heal); } .banner.hades .bt { color: var(--hades); }
+    .banner.pack .bt { color: #ff9a6a; }
+    #ticker { position: fixed; left: 0; right: 0; bottom: 0; z-index: 4; margin: 0; list-style: none;
+      padding-block: 8px; padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+      padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+      background: linear-gradient(rgba(18, 12, 8, 0), rgba(18, 12, 8, 0.92) 40%); font-size: 12.5px; color: var(--muted); }
+    #ticker li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #ticker li:last-child { color: var(--text); }
+    #ticker li.big, #ticker li.crit { color: var(--bronze2); } #ticker li.death { color: #ff9d8c; } #ticker li.heal { color: var(--heal); } #ticker li.hades { color: var(--hades); }
+    #end { position: fixed; inset: 0; z-index: 6; display: grid; place-items: center; background: rgba(8, 5, 3, 0.6); padding: 16px; }
+    #end .box { background: #221912; border: 1px solid var(--bronze); border-radius: 12px; padding: 20px; max-width: 420px; text-align: center; }
+    #end h2 { font: bold 22px var(--display); color: var(--bronze2); margin: 0 0 8px; }
+    .hint { position: fixed; right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(96px + env(safe-area-inset-bottom, 0px)); z-index: 4; font-size: 11px; color: var(--muted); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 3px 7px; }
+    @media (max-width: 560px) { .brand small { display: none; } .hud { min-width: 96px; font-size: 11px; } .hint { display: none; } }
+    @media (prefers-reduced-motion: reduce) { .float { animation-duration: .01s; } .banner { transition: none; } }
+  </style>
+</head>
+<body>
+  <canvas id="scene" aria-label="3D arena showing the Gladiators fighting"></canvas>
+  <div id="huds"></div>
+  <div class="banner" id="banner" role="status" aria-live="polite"></div>
+
+  <header class="top">
+    <div class="brand">GLADIATOR <small>3D Arena · prototype</small></div>
+    <div id="status">Preparing the arena…</div>
+    <div class="ctl">
+      <label for="players">Gladiators</label>
+      <select id="players"><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option></select>
+      <label for="speed">Speed</label>
+      <select id="speed"><option value="1.6">Slow</option><option value="1" selected>Normal</option><option value="0.5">Fast</option></select>
+      <label class="tog"><input type="checkbox" id="bigonly"> Big moments only</label>
+      <button class="btn ghost" id="btn-orbit" aria-pressed="true" title="Slowly circle the arena when nothing is happening">Orbit</button>
+      <button class="btn" id="btn-start">New fight</button>
+    </div>
+  </header>
+
+  <ol id="ticker" aria-live="off"></ol>
+  <div class="hint">Drag to look around</div>
+
+  <div id="end" hidden><div class="box"><h2>Champion of the Arena</h2><p id="end-text"></p><button class="btn" id="btn-again">Watch another fight</button></div></div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="js/art.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/engine.js"></script>
+  <script src="js/ai.js"></script>
+  <script src="js/arena3d.js"></script>
+</body>
+</html>

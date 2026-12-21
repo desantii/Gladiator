@@ -23,6 +23,7 @@ Open `index.html` in any modern browser. There's nothing to install or build.
 | `js/ui.js`, `css/style.css`, `index.html` | Browser interface |
 | `tests/simulate.js` | Headless AI-vs-AI games that check rule invariants |
 | `lab.html`, `js/lab.js` | Balance lab: edit rules and card stats, run AI games, compare with v6.9 |
+| `arena3d.html`, `js/arena3d.js` | 3D Arena prototype: watch computer players fight a real game as paper miniatures in a 3D arena (Three.js r128) |
 | `art/` | Card images (see `art/README.md`) |
 
 Run the simulation with `node tests/simulate.js 300`.

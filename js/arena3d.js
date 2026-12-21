@@ -1,0 +1,658 @@
+/* Gladiator — 3D Arena prototype.
+ * Watches computer players fight a real game (same engine and AI as the playable game) and acts it out
+ * in a 3D arena with paper-miniature Gladiators cut from the card art. The rules are untouched: this file
+ * only listens to the engine's events and wraps a few engine methods to animate before/after them. */
+(function () {
+  'use strict';
+  const D = window.GLAD_DATA;
+  const { Game } = window.GladiatorEngine;
+  const FACES = window.GLAD_CARD_FACES || {};
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const state = { speed: 1, bigOnly: false, gen: 0, game: null, figures: new Map(), busy: 0 };
+  const AI_NAMES = ['Spartacus', 'Crixus', 'Flamma', 'Priscus', 'Verus', 'Tetraites'];
+
+  // ------------------------------------------------------------------ three.js scene
+  const canvas = $('scene');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x120c08);
+  scene.fog = new THREE.Fog(0x120c08, 26, 48);
+  const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 200);
+
+  // Sand floor with a procedural texture.
+  function sandTexture() {
+    const c = document.createElement('canvas');
+    c.width = c.height = 512;
+    const g = c.getContext('2d');
+    g.fillStyle = '#b48f58';
+    g.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 9000; i++) {
+      const v = Math.random();
+      g.fillStyle = v < 0.5 ? `rgba(120,85,45,${Math.random() * 0.25})` : `rgba(240,215,160,${Math.random() * 0.25})`;
+      g.fillRect(Math.random() * 512, Math.random() * 512, 1 + Math.random() * 2, 1 + Math.random() * 2);
+    }
+    for (let i = 0; i < 30; i++) { // rake marks and old blood
+      g.strokeStyle = i < 24 ? 'rgba(150,110,60,0.18)' : 'rgba(110,30,20,0.18)';
+      g.lineWidth = 2 + Math.random() * 6;
+      g.beginPath();
+      const x = Math.random() * 512, y = Math.random() * 512;
+      g.moveTo(x, y);
+      g.quadraticCurveTo(x + Math.random() * 80 - 40, y + Math.random() * 80 - 40, x + Math.random() * 160 - 80, y + Math.random() * 160 - 80);
+      g.stroke();
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(4, 4);
+    t.encoding = THREE.sRGBEncoding;
+    return t;
+  }
+  const ARENA_R = 11;
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(ARENA_R, 64), new THREE.MeshStandardMaterial({ map: sandTexture(), roughness: 1 }));
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  scene.add(floor);
+
+  // Arena wall and tiered stands with a crowd of little figures.
+  const wall = new THREE.Mesh(new THREE.CylinderGeometry(ARENA_R + 0.3, ARENA_R + 0.3, 2.2, 64, 1, true), new THREE.MeshStandardMaterial({ color: 0x6b5236, roughness: 0.9, side: THREE.BackSide }));
+  wall.position.y = 1.1;
+  wall.receiveShadow = true;
+  scene.add(wall);
+  const crowdColors = [0x8a2c1f, 0xb8892a, 0x3f6f9e, 0xe8dcc4, 0x5b3a1c, 0x6d2018, 0x4e6577, 0xd4a63a];
+  const crowdGeo = new THREE.BoxGeometry(0.35, 0.6, 0.3);
+  const crowd = [];
+  for (let tier = 0; tier < 4; tier++) {
+    const r = ARENA_R + 1.2 + tier * 1.3, y = 2.3 + tier * 0.9;
+    const step = new THREE.Mesh(new THREE.CylinderGeometry(r + 0.6, r + 0.6, 0.35, 64, 1, true), new THREE.MeshStandardMaterial({ color: 0x4a3828, side: THREE.BackSide }));
+    step.position.y = y - 0.35;
+    scene.add(step);
+    const count = 60 + tier * 14;
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2 + tier * 0.1;
+      const m = new THREE.Mesh(crowdGeo, new THREE.MeshStandardMaterial({ color: crowdColors[(i * 7 + tier) % crowdColors.length], roughness: 1 }));
+      m.position.set(Math.cos(a) * r, y, Math.sin(a) * r);
+      m.userData.base = y;
+      m.userData.phase = Math.random() * 6;
+      scene.add(m);
+      crowd.push(m);
+    }
+  }
+
+  // Light: dusk sky plus flickering torches.
+  scene.add(new THREE.HemisphereLight(0x8a7055, 0x1a120c, 0.55));
+  const sun = new THREE.DirectionalLight(0xffe2b0, 0.9);
+  sun.position.set(8, 18, 6);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(1024, 1024);
+  Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14 });
+  scene.add(sun);
+  const torches = [];
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + 0.3;
+    const pos = new THREE.Vector3(Math.cos(a) * (ARENA_R - 0.2), 2.6, Math.sin(a) * (ARENA_R - 0.2));
+    const light = new THREE.PointLight(0xff9a3c, 0.9, 12, 2);
+    light.position.copy(pos);
+    scene.add(light);
+    const flame = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8), new THREE.MeshBasicMaterial({ color: 0xffb347 }));
+    flame.position.copy(pos);
+    scene.add(flame);
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 1, 6), new THREE.MeshStandardMaterial({ color: 0x3a2a18 }));
+    post.position.set(pos.x, pos.y - 0.6, pos.z);
+    scene.add(post);
+    torches.push({ light, flame, seed: Math.random() * 10 });
+  }
+
+  // ------------------------------------------------------------------ figures (paper miniatures)
+  const loader = new THREE.TextureLoader();
+  const texCache = new Map();
+  // Crop the figure out of the card's art box (fractions of the card image).
+  const CROP = { default: [0.25, 0.75, 0.235, 0.635], velox: [0.3, 0.86, 0.235, 0.635], debilis: [0.22, 0.86, 0.3, 0.635] };
+  function cardTexture(key) {
+    if (texCache.has(key)) return texCache.get(key);
+    const src = FACES[key];
+    const t = src ? loader.load(src) : null;
+    if (t) {
+      const [x0, x1, y0, y1] = CROP[key] || CROP.default;
+      t.offset.set(x0, 1 - y1);
+      t.repeat.set(x1 - x0, y1 - y0);
+      t.encoding = THREE.sRGBEncoding;
+    }
+    texCache.set(key, t);
+    return t;
+  }
+
+  function seatPosition(i, n) {
+    const a = (i / n) * Math.PI * 2 - Math.PI / 2;
+    const r = n <= 2 ? 3.2 : 4.6;
+    return new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r);
+  }
+
+  function makeFigure(p, i, n) {
+    const group = new THREE.Group();
+    const home = seatPosition(i, n);
+    group.position.copy(home);
+    const W = 1.7, H = 2.05;
+    const frame = new THREE.Mesh(new THREE.PlaneGeometry(W + 0.14, H + 0.14), new THREE.MeshStandardMaterial({ color: 0x241d33, roughness: 0.6 }));
+    frame.position.y = H / 2 + 0.25;
+    frame.castShadow = true;
+    const art = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, emissive: 0x000000 }));
+    art.position.set(0, H / 2 + 0.25, 0.01);
+    const back = new THREE.Mesh(new THREE.PlaneGeometry(W + 0.14, H + 0.14), new THREE.MeshStandardMaterial({ color: 0x5b3a1c, roughness: 0.9 }));
+    back.position.set(0, H / 2 + 0.25, -0.01);
+    back.rotation.y = Math.PI;
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.85, 0.22, 24), new THREE.MeshStandardMaterial({ color: 0x3a2a18, roughness: 0.7, metalness: 0.2 }));
+    base.position.y = 0.11;
+    base.castShadow = true;
+    base.receiveShadow = true;
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.8, 0.04, 6, 32), new THREE.MeshStandardMaterial({ color: 0xd4a63a, metalness: 0.6, roughness: 0.4, emissive: 0x000000 }));
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = 0.23;
+    const card = new THREE.Group();
+    card.add(frame, art, back);
+    group.add(base, ring, card);
+    scene.add(group);
+    const hud = document.createElement('div');
+    hud.className = 'hud';
+    $('huds').appendChild(hud);
+    const fig = { p, group, card, art, ring, home, hud, key: null, glad: undefined, fallen: false };
+    setFigureGladiator(fig);
+    return fig;
+  }
+
+  function setFigureGladiator(fig) {
+    const glad = fig.p.glad || null;
+    if (glad === fig.glad) return;
+    fig.glad = glad;
+    const key = glad ? glad.key : null;
+    fig.key = key;
+    const t = key ? cardTexture(key) : null;
+    fig.art.material.map = t;
+    fig.art.material.color.set(t ? 0xffffff : 0x7a6a55);
+    fig.art.material.needsUpdate = true;
+    fig.fallen = false;
+    fig.card.rotation.set(0, 0, 0);
+    fig.card.position.set(0, 0, 0);
+    fig.art.material.color.set(0xffffff);
+    fig.group.visible = true;
+  }
+
+  function syncFigures() {
+    const g = state.game;
+    if (!g) return;
+    const n = g.players.length;
+    g.players.forEach((p, i) => {
+      let fig = state.figures.get(p);
+      if (!fig) { fig = makeFigure(p, i, n); state.figures.set(p, fig); }
+      setFigureGladiator(fig);
+    });
+    updateHuds();
+  }
+
+  // ------------------------------------------------------------------ HUD (DOM labels over figures)
+  const tmpV = new THREE.Vector3();
+  function project(v) {
+    tmpV.copy(v).project(camera);
+    const r = canvas.getBoundingClientRect();
+    return { x: (tmpV.x * 0.5 + 0.5) * r.width, y: (-tmpV.y * 0.5 + 0.5) * r.height, behind: tmpV.z > 1 };
+  }
+  function updateHuds() {
+    const g = state.game;
+    if (!g) return;
+    for (const fig of state.figures.values()) {
+      const p = fig.p;
+      if (!p.glad) { fig.hud.hidden = true; continue; }
+      const gd = D.GLADIATORS[p.glad.key];
+      const pct = Math.max(0, p.glad.vita / p.glad.max);
+      const cls = pct > 0.6 ? 'hi' : pct > 0.3 ? 'mid' : 'lo';
+      let laurels = '';
+      for (let i = 0; i < g.laurelsToWin; i++) laurels += i < p.laurels ? '🌿' : '<span class="off">◯</span>';
+      const html = `<div class="hn">${esc(p.name)} <span class="lr">${laurels}</span></div><div class="hg">${esc(gd.name)}${p.glad.alive ? '' : ' · <span class="dead">in Hades</span>'}</div><div class="hb"><i class="${cls}" style="width:${pct * 100}%"></i><b>${p.glad.vita}</b></div>`;
+      if (fig.hud.dataset.h !== html) { fig.hud.innerHTML = html; fig.hud.dataset.h = html; }
+      fig.hud.classList.toggle('active', g.active === p);
+      fig.hud.classList.toggle('gone', !p.glad.alive);
+    }
+  }
+  function placeHuds() {
+    const items = [];
+    for (const fig of state.figures.values()) {
+      const top = fig.group.position.clone().add(new THREE.Vector3(0, fig.fallen ? 0.9 : 2.85, 0));
+      const s = project(top);
+      fig.hud.hidden = s.behind || !fig.p.glad;
+      if (!fig.hud.hidden) items.push({ fig, x: s.x, y: s.y, w: fig.hud.offsetWidth || 130, h: fig.hud.offsetHeight || 52 });
+    }
+    items.sort((a, b) => b.y - a.y);
+    const placed = [];
+    for (const it of items) {
+      let y = it.y;
+      for (let guard = 0; guard < 8; guard++) {
+        const hit = placed.find((p) => Math.abs(p.x - it.x) < (p.w + it.w) / 2 + 4 && Math.abs(p.y - y) < (p.h + it.h) / 2 + 2);
+        if (!hit) break;
+        y = hit.y - (hit.h + it.h) / 2 - 4;
+      }
+      placed.push({ x: it.x, y, w: it.w, h: it.h });
+      it.fig.hud.style.transform = `translate(${it.x}px, ${y}px) translate(-50%, -100%)`;
+    }
+    for (const f of floats) placeFloat(f);
+  }
+
+  // Floating text over a figure ("−35", "DODGE", "SPARED!").
+  // Floating texts follow their figure as the camera moves.
+  const floats = [];
+  function floatText(fig, text, cls) {
+    const el = document.createElement('div');
+    el.className = `float ${cls || ''}`;
+    el.textContent = text;
+    $('huds').appendChild(el);
+    const f = { el, fig };
+    floats.push(f);
+    placeFloat(f);
+    setTimeout(() => { el.remove(); floats.splice(floats.indexOf(f), 1); }, 1600);
+  }
+  function placeFloat(f) {
+    const s = project(f.fig.group.position.clone().add(new THREE.Vector3(0, f.fig.fallen ? 0.6 : 2.2, 0)));
+    f.el.style.left = s.x + 'px';
+    f.el.style.top = s.y + 'px';
+  }
+
+  function banner(text, sub, cls) {
+    const el = $('banner');
+    el.className = `banner show ${cls || ''}`;
+    el.innerHTML = `<div class="bt">${text}</div>${sub ? `<div class="bs">${sub}</div>` : ''}`;
+    clearTimeout(banner.t);
+    banner.t = setTimeout(() => { el.className = 'banner'; }, Math.max(900, 1500 * state.speed));
+  }
+
+  // ------------------------------------------------------------------ animation helpers
+  const live = (gen) => gen === state.gen;
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms * state.speed));
+  const ease = (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
+  function tween(ms, fn) {
+    const dur = ms * state.speed;
+    if (dur < 16) { fn(1); return Promise.resolve(); }
+    return new Promise((resolve) => {
+      const t0 = performance.now();
+      const step = (now) => {
+        const t = Math.min(1, (now - t0) / dur);
+        fn(t);
+        if (t < 1) requestAnimationFrame(step); else resolve();
+      };
+      requestAnimationFrame(step);
+    });
+  }
+
+  // Camera: slow orbit when idle; focuses on the action during attacks.
+  const cam = { yaw: 0.6, dist: 17, height: 9, target: new THREE.Vector3(0, 1, 0), focus: null, auto: !reduceMotion, drag: null };
+  function setFocus(a, b) {
+    if (!a) { cam.focus = null; return; }
+    const pa = a.group.position, pb = b ? b.group.position : pa;
+    const mid = pa.clone().add(pb).multiplyScalar(0.5);
+    const dir = pb.clone().sub(pa);
+    const side = Math.atan2(dir.x, dir.z) + Math.PI / 2;
+    // Camera stands inside the arena on the far side of the centre from the fight, above head height,
+    // so no figure can block the view or fill the screen.
+    const span = pa.distanceTo(pb);
+    const away = mid.clone().setY(0);
+    if (away.lengthSq() < 0.5) away.set(Math.sin(side), 0, Math.cos(side));
+    away.normalize();
+    const pos = mid.clone().setY(0).sub(away.multiplyScalar(5 + span * 0.6)).setY(6.5 + span * 0.3);
+    cam.focus = { target: mid.setY(1.3), pos };
+  }
+
+  async function lunge(att, tgt, auto) {
+    const from = att.home.clone(), to = tgt.group.position.clone();
+    const dir = to.clone().sub(from);
+    const len = dir.length();
+    const stop = from.clone().add(dir.multiplyScalar(Math.max(0, (len - 1.6) / len)));
+    await tween(auto ? 520 : 380, (t) => att.group.position.lerpVectors(from, stop, ease(t)));
+  }
+  async function retreat(att) {
+    const from = att.group.position.clone();
+    await tween(320, (t) => att.group.position.lerpVectors(from, att.home, ease(t)));
+  }
+  async function shake(fig, color) {
+    const base = fig.home.clone();
+    fig.art.material.emissive.set(color || 0x9a1a10);
+    await tween(360, (t) => {
+      const k = (1 - t) * 0.18;
+      fig.group.position.set(base.x + (Math.random() - 0.5) * k, 0, base.z + (Math.random() - 0.5) * k);
+      fig.art.material.emissiveIntensity = 1 - t;
+    });
+    fig.group.position.copy(base);
+    fig.art.material.emissive.set(0x000000);
+  }
+  async function sidestep(fig) {
+    const base = fig.home.clone();
+    const side = new THREE.Vector3(-base.z, 0, base.x).normalize().multiplyScalar(0.9);
+    await tween(220, (t) => fig.group.position.copy(base.clone().add(side.clone().multiplyScalar(Math.sin(t * Math.PI)))));
+    fig.group.position.copy(base);
+  }
+  async function layDown(fig, instant) {
+    fig.falling = true;
+    const go = (t) => {
+      fig.card.rotation.x = -Math.PI / 2 * ease(t);
+      fig.card.position.set(0, 0.06 * t, 0);
+      const g = 1 - 0.55 * t;
+      fig.art.material.color.setRGB(g, g, g);
+    };
+    if (instant) go(1); else await tween(700, go);
+    fig.fallen = true;
+    fig.falling = false;
+  }
+  async function standUp(fig) {
+    await tween(600, (t) => {
+      fig.card.rotation.x = -Math.PI / 2 * (1 - ease(t));
+      fig.card.position.set(0, 0.06 * (1 - t), 0);
+      const g = 0.45 + 0.55 * t;
+      fig.art.material.color.setRGB(g, g, g);
+    });
+    fig.fallen = false;
+  }
+  async function glow(fig, color, ms) {
+    fig.ring.material.emissive.set(color);
+    await tween(ms || 900, (t) => { fig.ring.material.emissiveIntensity = Math.sin(t * Math.PI) * 1.5; });
+    fig.ring.material.emissive.set(0x000000);
+  }
+
+  // Sacred Coin: a gold coin that flips above the arena centre.
+  const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.08, 32), [
+    new THREE.MeshStandardMaterial({ color: 0xb8892a, metalness: 0.5, roughness: 0.35, emissive: 0x5a3c08 }),
+    new THREE.MeshStandardMaterial({ color: 0xf0c95c, metalness: 0.5, roughness: 0.3, emissive: 0x7a5a10 }),
+    new THREE.MeshStandardMaterial({ color: 0xcfcfcf, metalness: 0.5, roughness: 0.3, emissive: 0x444444 }),
+  ]);
+  coin.visible = false;
+  scene.add(coin);
+  async function flipCoin(heads) {
+    coin.visible = true;
+    coin.rotation.set(0, 0, 0);
+    const spins = 6 + (heads ? 0 : 0.5);
+    await tween(1100, (t) => {
+      coin.position.set(0, 0.5 + Math.sin(t * Math.PI) * 4, 0);
+      coin.rotation.x = spins * Math.PI * 2 * ease(t);
+    });
+    await wait(350);
+    coin.visible = false;
+  }
+
+  // Stones and arrows falling from the stands.
+  const missiles = [];
+  async function volley(kind, targets) {
+    const geo = kind === 'arrows' ? new THREE.CylinderGeometry(0.025, 0.025, 0.9, 5) : new THREE.DodecahedronGeometry(0.14);
+    const mat = new THREE.MeshStandardMaterial({ color: kind === 'arrows' ? 0x2a1d10 : 0x8c8273, roughness: 1 });
+    const shots = [];
+    for (const fig of targets) {
+      for (let k = 0; k < (kind === 'arrows' ? 5 : 4); k++) {
+        const m = new THREE.Mesh(geo, mat);
+        const a = Math.random() * Math.PI * 2;
+        const from = new THREE.Vector3(Math.cos(a) * (ARENA_R + 3), 6 + Math.random() * 2, Math.sin(a) * (ARENA_R + 3));
+        const to = fig.group.position.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.2, 0.4 + Math.random(), (Math.random() - 0.5) * 1.2));
+        m.position.copy(from);
+        scene.add(m);
+        shots.push({ m, from, to, delay: Math.random() * 0.35 });
+        missiles.push(m);
+      }
+    }
+    await tween(900, (t) => {
+      for (const s of shots) {
+        const u = Math.max(0, Math.min(1, (t - s.delay) / (1 - s.delay)));
+        s.m.position.lerpVectors(s.from, s.to, u);
+        s.m.position.y += Math.sin(u * Math.PI) * 2.5;
+        if (kind === 'arrows') s.m.lookAt(s.to);
+        if (kind === 'arrows') s.m.rotateX(Math.PI / 2);
+      }
+    });
+    setTimeout(() => { for (const s of shots) { scene.remove(s.m); } }, 600 * state.speed);
+  }
+
+  // Pack Hunt: two hound cut-outs charge across the sand.
+  async function packHunt(att, tgt) {
+    const keys = ['canis', att.p.glad.equipped.some((c) => c.key === 'cerberus') ? 'cerberus' : 'canis'];
+    const dogs = keys.map((k, i) => {
+      const t = cardTexture(k === 'cerberus' ? 'cerberus' : 'canis');
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 1.0), new THREE.MeshStandardMaterial({ map: t, side: THREE.DoubleSide }));
+      if (t) { t.offset.set(0.1, 1 - 0.64); t.repeat.set(0.8, 0.41); }
+      const side = i === 0 ? 1 : -1;
+      const start = att.group.position.clone().add(new THREE.Vector3(side * 1.2, 0.6, side * 1.2));
+      m.position.copy(start);
+      scene.add(m);
+      return { m, start };
+    });
+    banner('PACK HUNT!', `${esc(att.p.name)}'s hounds strike · +${D.RULES.packBonus} damage, armor ignored`, 'pack');
+    const end = tgt.group.position.clone().setY(0.6);
+    await tween(700, (t) => {
+      for (const d of dogs) {
+        d.m.position.lerpVectors(d.start, end, ease(t));
+        d.m.position.y = 0.6 + Math.abs(Math.sin(t * Math.PI * 4)) * 0.35;
+        d.m.lookAt(camera.position);
+      }
+    });
+    for (const d of dogs) scene.remove(d.m);
+  }
+
+  // ------------------------------------------------------------------ hooking the engine
+  function hookGame(g, gen) {
+    const figOf = (p) => state.figures.get(p);
+    const big = (flag) => !state.bigOnly || flag;
+    let current = null; // the attack being acted out
+
+    const oResolve = g.resolveAttack.bind(g);
+    g.resolveAttack = async (a, t, opt) => {
+      if (!live(gen)) return new Promise(() => {});
+      const fa = figOf(a), ft = figOf(t);
+      const final = !!(opt && opt.final);
+      current = { a: fa, t: ft, lunged: false, final };
+      setFocus(fa, ft);
+      if (final) banner('FUROR MORTIS', `${esc(a.name)} strikes back with a dying breath`, 'crit');
+      else if (!state.bigOnly && a.glad.alive && fa && ft) { await lunge(fa, ft, false); current.lunged = true; }
+      const res = await oResolve(a, t, opt);
+      if (current && current.lunged) await retreat(fa);
+      if (!res.hit && big(false)) { floatText(ft, 'DODGE', 'miss'); await sidestep(ft); }
+      current = null;
+      setFocus(null);
+      return res;
+    };
+
+    const oDamage = g.takeDamage.bind(g);
+    g.takeDamage = async (p, dmg, src) => {
+      if (!live(gen)) return new Promise(() => {});
+      const fig = figOf(p);
+      if (dmg > 0 && fig) {
+        if (src && src.killer && current && current.t === fig && !src.hades) {
+          const lethal = p.glad.vita - dmg <= 0;
+          if (!current.lunged && big(lethal || current.auto) && !current.final && current.a && current.a.p.glad.alive) { await lunge(current.a, fig, current.auto); current.lunged = true; }
+          if (current.auto) { floatText(fig, 'AUTO-HIT', 'crit'); }
+          floatText(fig, `−${dmg}`, lethal ? 'kill' : 'hit');
+          await shake(fig);
+        } else if (src && src.hades) {
+          floatText(fig, `−${dmg}`, 'hades');
+          await shake(fig, 0x4b2a7a);
+        } else if (src && src.crowd) {
+          floatText(fig, `−${dmg}`, 'hit');
+          shake(fig, 0x7a5a2a);
+        }
+      }
+      return oDamage(p, dmg, src);
+    };
+
+    const oCompute = g.computeDamage.bind(g);
+    g.computeDamage = (a, t, auto) => { if (current) current.auto = auto; return oCompute(a, t, auto); };
+
+    const oZero = g.reachZero.bind(g);
+    g.reachZero = async (p, src) => {
+      if (!live(gen)) return new Promise(() => {});
+      const fig = figOf(p);
+      await oZero(p, src);
+      if (!fig) return;
+      if (p.glad.alive) {
+        floatText(fig, 'SPARED!', 'heal');
+        await glow(fig, 0xf0c95c);
+      } else if (!fig.fallen) {
+        floatText(fig, 'ELIMINATED', 'kill');
+        await layDown(fig);
+      }
+    };
+
+    const oCrowd = g.crowdRestless.bind(g);
+    g.crowdRestless = async () => {
+      if (!live(gen)) return new Promise(() => {});
+      const archers = g.turn === D.RULES.archerTurn;
+      banner(archers ? "THE EMPEROR'S ARCHERS" : 'THE CROWD GROWS RESTLESS', archers ? 'Every living Gladiator loses 30 VITA' : 'Stones rain down: every living Gladiator loses 10 VITA', 'crowd');
+      cam.focus = { target: new THREE.Vector3(0, 1, 0), yaw: cam.yaw, dist: 19, height: 11 };
+      await volley(archers ? 'arrows' : 'stones', g.living().map(figOf).filter(Boolean));
+      const r = await oCrowd();
+      cam.focus = null;
+      return r;
+    };
+  }
+
+  function makeIO(gen) {
+    const never = () => new Promise(() => {});
+    return {
+      log(msg, cls) {
+        if (!live(gen)) return;
+        const li = document.createElement('li');
+        if (cls) li.className = cls;
+        li.innerHTML = msg;
+        const t = $('ticker');
+        t.appendChild(li);
+        while (t.children.length > 4) t.removeChild(t.firstChild);
+      },
+      update() {
+        if (!live(gen)) return;
+        syncFigures();
+        const g = state.game;
+        const phase = { equip: 'Equip Phase', attack: 'Attack Phase', setup: 'Setup', arenaEnd: 'Arena over', over: 'Game over' }[g.phase] || '';
+        const crowd = g.turn >= D.RULES.restlessTurn ? ' · 🪨 the crowd is restless' : '';
+        $('status').innerHTML = `Arena <b>${g.arena}</b> · Turn <b>${g.turn}</b> · ${phase}${crowd}`;
+      },
+      delay(ms) { return live(gen) ? wait(ms) : never(); },
+      choose() { return never(); },
+      humanEquip() { return never(); },
+      async showRoll(p, v) {
+        if (!live(gen)) return never();
+        const fig = state.figures.get(p);
+        if (fig && !state.bigOnly) floatText(fig, `🎲 ${v}`, 'roll');
+        if (!state.bigOnly) await wait(250);
+      },
+      async showFlip(label, heads) {
+        if (!live(gen)) return never();
+        banner('THE SACRED COIN', `${esc(label)}`, 'coin');
+        await flipCoin(heads);
+        banner(heads ? 'HEADS' : 'TAILS', esc(label), heads ? 'heal' : 'kill');
+        await wait(500);
+      },
+      async showCard(kind, d, p) {
+        if (!live(gen)) return never();
+        if (kind === 'hades' && d.kind !== 'watch') banner(`👻 ${esc(d.name)}`, `${esc(p.name)} meddles from Hades`, 'hades');
+        if (!state.bigOnly) await wait(kind === 'hades' ? 600 : 250);
+      },
+      async showPack(a, t) {
+        if (!live(gen)) return never();
+        await packHunt(state.figures.get(a), state.figures.get(t));
+      },
+      packFormed() {},
+      async arenaEnd(g) {
+        if (!live(gen)) return never();
+        const w = g.players.find((p) => p.glad && p.glad.alive);
+        banner(w ? `${esc(w.name)} WINS ARENA ${g.arena}` : `NO WINNER IN ARENA ${g.arena}`, w ? `${esc(D.GLADIATORS[w.glad.key].name)} · ${'🌿'.repeat(w.laurels)}` : 'Nobody is left standing', 'win');
+        if (w) glow(state.figures.get(w), 0xf0c95c, 1600);
+        await wait(2600);
+      },
+    };
+  }
+
+  // ------------------------------------------------------------------ run
+  function clearFigures() {
+    for (const fig of state.figures.values()) { scene.remove(fig.group); fig.hud.remove(); }
+    state.figures.clear();
+    for (const f of floats.splice(0)) f.el.remove();
+  }
+
+  function start() {
+    state.gen += 1;
+    const gen = state.gen;
+    clearFigures();
+    $('ticker').innerHTML = '';
+    $('end').hidden = true;
+    const n = +$('players').value;
+    const players = Array.from({ length: n }, (_, i) => ({ name: AI_NAMES[i], ai: true }));
+    const g = new Game({ players }, makeIO(gen));
+    state.game = g;
+    hookGame(g, gen);
+    g.run().then((champ) => {
+      if (!live(gen)) return;
+      banner(`${esc(champ.name)} IS CHAMPION`, `Crowned after ${g.arena} arenas`, 'win');
+      $('end').hidden = false;
+      $('end-text').textContent = `${champ.name} won ${g.laurelsToWin} arenas and is crowned Champion of the Arena.`;
+    });
+  }
+
+  // ------------------------------------------------------------------ render loop
+  function resize() {
+    const r = canvas.getBoundingClientRect();
+    renderer.setSize(r.width, r.height, false);
+    camera.aspect = r.width / Math.max(1, r.height);
+    camera.updateProjectionMatrix();
+  }
+  window.addEventListener('resize', resize);
+
+  canvas.addEventListener('pointerdown', (e) => { cam.drag = { x: e.clientX, yaw: cam.yaw }; canvas.setPointerCapture(e.pointerId); });
+  canvas.addEventListener('pointermove', (e) => { if (cam.drag) cam.yaw = cam.drag.yaw - (e.clientX - cam.drag.x) * 0.006; });
+  canvas.addEventListener('pointerup', () => { cam.drag = null; });
+
+  let last = performance.now();
+  const curTarget = new THREE.Vector3(0, 1, 0);
+  const curPos = new THREE.Vector3();
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    if (cam.auto && !cam.drag && !cam.focus) cam.yaw += dt * 0.08;
+    const f = cam.focus;
+    const target = f ? f.target : cam.target;
+    let want;
+    if (f && f.pos) want = f.pos.clone();
+    else {
+      const yaw = f ? f.yaw : cam.yaw, dist = f ? f.dist : cam.dist, height = f ? f.height : cam.height;
+      want = new THREE.Vector3(target.x + Math.sin(yaw) * dist, height, target.z + Math.cos(yaw) * dist);
+    }
+    const k = reduceMotion ? 1 : 1 - Math.pow(0.02, dt);
+    curPos.lerp(want, k);
+    curTarget.lerp(target, k);
+    camera.position.copy(curPos);
+    camera.lookAt(curTarget);
+    camera.updateMatrixWorld();
+    // Paper miniatures always turn to face the camera (stay upright).
+    for (const fig of state.figures.values()) {
+      const p = fig.group.position;
+      fig.group.rotation.y = Math.atan2(camera.position.x - p.x, camera.position.z - p.z);
+    }
+    for (const t of torches) {
+      const fl = 0.8 + Math.sin(now / 90 + t.seed) * 0.1 + Math.random() * 0.12;
+      t.light.intensity = fl;
+      t.flame.scale.setScalar(0.85 + fl * 0.2);
+    }
+    if (!reduceMotion) for (const m of crowd) m.position.y = m.userData.base + Math.max(0, Math.sin(now / 260 + m.userData.phase)) * 0.06;
+    placeHuds();
+    renderer.render(scene, camera);
+    requestAnimationFrame(frame);
+  }
+  curPos.set(Math.sin(cam.yaw) * cam.dist, cam.height, Math.cos(cam.yaw) * cam.dist);
+
+  // ------------------------------------------------------------------ controls
+  $('speed').onchange = (e) => { state.speed = +e.target.value; };
+  $('bigonly').onchange = (e) => { state.bigOnly = e.target.checked; };
+  $('btn-start').onclick = start;
+  $('btn-again').onclick = start;
+  $('btn-orbit').onclick = () => { cam.auto = !cam.auto; $('btn-orbit').setAttribute('aria-pressed', String(cam.auto)); };
+  $('btn-orbit').setAttribute('aria-pressed', String(cam.auto));
+
+  resize();
+  requestAnimationFrame(frame);
+  start();
+  window.__arena = state; // for testing
+})();
