@@ -382,16 +382,36 @@
     }
   }
 
+  // The Sacred Coin flips in slow motion: the camera moves in, the edges darken, and the coin lands
+  // tilted toward the camera so the face that came up is easy to read.
   async function flipCoin(heads) {
+    const yaw = Math.atan2(camera.position.x, camera.position.z);
+    const toCam = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
     coin.visible = true;
-    coin.rotation.set(0, 0, 0);
-    const spins = 6 + (heads ? 0 : 0.5);
+    coin.rotation.order = 'YXZ';
+    coin.rotation.set(0, yaw, 0);
+    coin.scale.setScalar(1.5);
+    const slow = !reduceMotion;
+    if (slow) {
+      state.slow = 2.2;
+      document.body.classList.add('coinmo');
+      cam.focus = { target: new THREE.Vector3(0, 2.6, 0), pos: toCam.clone().multiplyScalar(6.5).setY(4.4) };
+      play('heartbeat');
+    }
+    const end = (heads ? 0 : Math.PI) + 0.6; // + tilt toward the camera
+    const turns = 5 * Math.PI * 2;
     await tween(1100, (t) => {
-      coin.position.set(0, 0.5 + Math.sin(t * Math.PI) * 4, 0);
-      coin.rotation.x = spins * Math.PI * 2 * ease(t);
+      const e = ease(t);
+      coin.position.set(0, 2.1 + Math.sin(t * Math.PI) * 1.5, 0); // rises, spins, settles in the air above the fighters
+      coin.rotation.x = (turns + end) * e;
     });
-    await wait(350);
+    if (slow) play('heartbeat');
+    await wait(slow ? 1000 : 350);
+    state.slow = 1;
+    document.body.classList.remove('coinmo');
+    if (slow) cam.focus = null;
     coin.visible = false;
+    coin.scale.setScalar(1);
   }
 
   // Stones and arrows falling from the stands.

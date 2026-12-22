@@ -81,6 +81,9 @@
     body.slowmo #scene { filter: saturate(.35) contrast(1.15) brightness(.9); }
     body::after { content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 2; box-shadow: inset 0 0 0 0 rgba(0, 0, 0, 0); transition: box-shadow .35s ease; }
     body.slowmo::after { box-shadow: inset 0 0 160px 60px rgba(0, 0, 0, .75); }
+    body.coinmo::after { box-shadow: inset 0 0 180px 70px rgba(0, 0, 0, .7); }
+    .hud { transition: opacity .3s; }
+    body.coinmo .hud { opacity: .12; }
     @media (max-width: 560px) { .brand small { display: none; } .hud { min-width: 96px; font-size: 11px; } .hint { display: none; } }
     @media (prefers-reduced-motion: reduce) { .float { animation-duration: .01s; } .banner { transition: none; } }
   </style>
