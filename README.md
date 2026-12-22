@@ -23,7 +23,8 @@ Open `index.html` in any modern browser. There's nothing to install or build.
 | `js/ui.js`, `css/style.css`, `index.html` | Browser interface |
 | `tests/simulate.js` | Headless AI-vs-AI games that check rule invariants |
 | `lab.html`, `js/lab.js` | Balance lab: edit rules and card stats, run AI games, compare with v6.9 |
-| `arena3d.html`, `js/arena3d.js` | 3D Arena prototype: watch computer players fight a real game as paper miniatures in a 3D arena (Three.js r128) |
+| `js/arena3d.js` | 3D arena module (Three.js r128, loaded on first use): paper-miniature Gladiators, flying weapons, sound, slow-motion kills, the Sacred Coin with the real coin's faces. The game's **3D arena** button shows it during the fighting |
+| `arena3d.html`, `js/arena3d-watch.js` | Watch-only page: computer players fight a full game in the 3D arena |
 | `art/` | Card images (see `art/README.md`) |
 
 Run the simulation with `node tests/simulate.js 300`.

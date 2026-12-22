@@ -161,9 +161,12 @@
         const log = $('log');
         log.appendChild(li);
         log.scrollTop = log.scrollHeight;
+        const tk = $('a3-ticker');
+        tk.appendChild(li.cloneNode(true));
+        while (tk.children.length > 3) tk.removeChild(tk.firstChild);
         queueRender();
       },
-      update() { if (live()) queueRender(); },
+      update() { if (!live()) return; if (a3.arena) a3.arena.sync(); queueRender(); },
       delay(ms) { return live() ? wait(ms * state.speed) : never(); },
       async choose(p, q) {
         if (!live()) return never();
@@ -185,16 +188,19 @@
       },
       async showRoll(p, v, why) {
         if (!live()) return never();
+        if (a3Visible()) return a3.arena.roll(p, v);
         stage(`<div><span class="die rolling${v === 6 ? ' six' : ''}">${v}</span><div class="lbl">${esc(p.name)} rolls</div><div class="why">${esc(why || '')}</div></div>`);
         await wait(750 * state.speed);
       },
       async showFlip(label, heads) {
         if (!live()) return never();
+        if (a3Visible()) return a3.arena.flip(label, heads);
         stage(`<div><span class="coin flipping${heads ? '' : ' tails'}">${heads ? 'HEADS' : 'TAILS'}</span><div class="lbl">Sacred Coin</div><div class="why">${esc(label)}</div></div>`);
         await wait(1200 * state.speed);
       },
       async showPack(a, t) {
         if (!live()) return never();
+        if (a3Visible()) return a3.arena.pack(a, t);
         stage(`<div class="pack-moment" role="img" aria-label="Pack Hunt"><div class="pack-dogs">${(() => { const right = a.glad.equipped.some((c) => c.key === 'cerberus') ? 'cerberus' : 'canis'; return FACES.canis && FACES[right] ? `<span class="dog left art" style="background-image:url('${esc(FACES.canis)}')"></span><span class="dog right art ${right}" style="background-image:url('${esc(FACES[right])}')"></span>` : '<span class="dog left">🐕</span><span class="dog right">🐕</span>'; })()}</div><div class="pack-title">PACK HUNT!</div><div class="why">${esc(a.name)}'s hounds strike ${esc(t.name)}: +${RULES.packBonus} damage, armor ignored</div></div>`);
         $('stage').classList.remove('pack-flash'); void $('stage').offsetWidth; $('stage').classList.add('pack-flash');
         await wait(1400 * state.speed);
@@ -205,6 +211,7 @@
       },
       async showCard(kind, d, p) {
         if (!live()) return never();
+        if (a3Visible()) return a3.arena.card(kind, d, p);
         if (kind === 'crowd') {
           stage(`<div><div class="card stage-card cat-attack">${faceHTML({ type: 'TURN ' + state.game.turn + ' · ALL LIVING', name: d.name, key: 'crowd', icon: d.icon, text: d.text })}</div><div class="why">The arena turns on its fighters</div></div>`);
           await wait(1100 * state.speed);
@@ -217,6 +224,7 @@
       },
       async arenaEnd(game) {
         if (!live()) return never();
+        if (a3Visible()) await a3.arena.arenaEnd(game);
         if (!humans().length) { await wait(1500 * state.speed); return; }
         const rows = [...game.players].sort((a, b) => b.laurels - a.laurels)
           .map((p) => `<tr><td>${esc(p.name)}</td><td class="laurels">${laurelHTML(p.laurels, game.laurelsToWin)}</td></tr>`).join('');
@@ -248,6 +256,7 @@
     renderMarket(g);
     renderDecks(g);
     renderHand(g);
+    updateA3();
   }
 
   function renderStatus(g) {
@@ -535,6 +544,8 @@
     const io = makeIO(state.gen);
     const g = new Game({ players, laurelsToWin: laurelsToWin || 0 }, io);
     state.game = g;
+    if (a3.arena) a3.arena.attach(g);
+    else if (a3.on) ensureArena().catch(() => {});
     const gen = state.gen;
     render();
     g.run().then((champ) => {
@@ -560,8 +571,76 @@
     if (t) showFace(t.dataset.face);
   });
 
+  // ------------------------------------------------------------ 3D arena (optional; three.js loads on first use)
+  const A3_KEY = 'gladiator-3d-arena';
+  const THREE_URL = 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';
+  const a3 = { on: false, arena: null, loading: null };
+  try { a3.on = localStorage.getItem(A3_KEY) === 'on'; } catch (e) { /* storage unavailable */ }
+
+  function loadThree() {
+    if (window.THREE) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = THREE_URL;
+      s.onload = () => (window.THREE ? resolve() : reject(new Error('three.js missing')));
+      s.onerror = () => reject(new Error('three.js failed to load'));
+      document.head.appendChild(s);
+    });
+  }
+  function ensureArena() {
+    if (a3.arena) return Promise.resolve(a3.arena);
+    if (!a3.loading) {
+      a3.loading = loadThree().then(() => {
+        a3.arena = window.Arena3D.create({ canvas: $('a3-canvas'), huds: $('a3-huds'), banner: $('a3-banner') });
+        a3.arena.setEnabled(false);
+        if (state.game) a3.arena.attach(state.game);
+        updateA3();
+        return a3.arena;
+      }).catch((e) => { a3.loading = null; throw e; });
+    }
+    return a3.loading;
+  }
+  // The arena shows while 3D is on and a game is running, except during a human's own Equip Phase.
+  function a3Visible() {
+    const g = state.game;
+    if (!a3.on || !a3.arena || !g) return false;
+    if (g.equipState && !g.equipState.player.isAI) return false;
+    return true;
+  }
+  function updateA3() {
+    const vis = a3Visible();
+    $('a3').classList.toggle('hidden', !vis);
+    $('btn-3d').setAttribute('aria-pressed', String(a3.on));
+    if (a3.arena) {
+      if (a3.arena.enabled !== vis) a3.arena.setEnabled(vis);
+      a3.arena.setSpeed(state.speed);
+      if (vis) $('a3-status').innerHTML = $('status').innerHTML;
+    }
+  }
+  function setA3(on) {
+    a3.on = on;
+    try { localStorage.setItem(A3_KEY, on ? 'on' : 'off'); } catch (e) { /* storage unavailable */ }
+    if (on) {
+      $('btn-3d').textContent = 'Loading 3D…';
+      ensureArena().then(() => { $('btn-3d').textContent = '3D arena'; updateA3(); })
+        .catch(() => { $('btn-3d').textContent = '3D arena'; a3.on = false; updateA3(); toast('The 3D arena could not load. It needs an internet connection the first time.'); });
+    }
+    updateA3();
+  }
+  $('btn-3d').onclick = () => setA3(!a3.on);
+  $('a3-2d').onclick = () => setA3(false);
+  $('a3-big').onchange = (e) => { if (a3.arena) a3.arena.setBigOnly(e.target.checked); };
+  $('a3-sound').onclick = () => {
+    if (!a3.arena) return;
+    const on = a3.arena.toggleSound();
+    if (on === 'unsupported') { $('a3-sound').textContent = 'No sound support'; return; }
+    $('a3-sound').setAttribute('aria-pressed', String(on));
+    $('a3-sound').textContent = on ? '🔊 Sound on' : '🔇 Sound off';
+  };
+  if (a3.on) ensureArena().catch(() => { a3.on = false; updateA3(); });
+
   // ------------------------------------------------------------ wire up
-  $('speed').onchange = (e) => { state.speed = +e.target.value; };
+  $('speed').onchange = (e) => { state.speed = +e.target.value; if (a3.arena) a3.arena.setSpeed(state.speed); };
   $('btn-rules').onclick = () => {
     if (!$('modal').classList.contains('hidden')) return;
     showRules();

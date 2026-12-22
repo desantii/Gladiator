@@ -44,5 +44,7 @@
     volumen: 'art/web/volumen.webp?v=4',
     vulgaris: 'art/web/vulgaris.webp?v=4',
   };
+  // The Sacred Coin: photos of the real coin, front (Heads) and back (Tails).
+  root.GLAD_COIN = { heads: 'art/web/coin-heads.webp?v=1', tails: 'art/web/coin-tails.webp?v=1' };
   root.GLAD_ART = root.GLAD_ART || {};
 })(typeof window !== 'undefined' ? window : globalThis);

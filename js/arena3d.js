@@ -1,21 +1,25 @@
-/* Gladiator — 3D Arena prototype.
- * Watches computer players fight a real game (same engine and AI as the playable game) and acts it out
- * in a 3D arena with paper-miniature Gladiators cut from the card art. The rules are untouched: this file
- * only listens to the engine's events and wraps a few engine methods to animate before/after them. */
-(function () {
+/* Gladiator — 3D Arena.
+ * Acts out a real game (same engine and AI as the playable game) in a 3D arena with paper-miniature
+ * Gladiators cut from the card art. The rules are untouched: this module only listens to the engine's
+ * events and wraps a few engine methods to animate before/after them. While disabled it passes every
+ * call straight through.
+ *
+ *   const arena = Arena3D.create({ canvas, huds, banner });   // needs THREE (r128) loaded
+ *   arena.attach(game);  arena.setEnabled(true);  arena.sync();
+ *   await arena.roll(p, v) / flip(label, heads) / card(kind, def, p) / pack(a, t) / arenaEnd(game)
+ */
+(function (root) {
   'use strict';
-  const D = window.GLAD_DATA;
-  const { Game } = window.GladiatorEngine;
-  const FACES = window.GLAD_CARD_FACES || {};
-  const $ = (id) => document.getElementById(id);
+  const D = root.GLAD_DATA;
+  const FACES = root.GLAD_CARD_FACES || {};
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reduceMotion = root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  const state = { speed: 1, slow: 1, bigOnly: false, gen: 0, game: null, figures: new Map(), busy: 0 };
-  const AI_NAMES = ['Spartacus', 'Crixus', 'Flamma', 'Priscus', 'Verus', 'Tetraites'];
+  function create(opts) {
+  const state = { speed: 1, slow: 1, bigOnly: false, gen: 0, game: null, figures: new Map(), enabled: true };
 
   // ------------------------------------------------------------------ three.js scene
-  const canvas = $('scene');
+  const canvas = opts.canvas;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.outputEncoding = THREE.sRGBEncoding;
@@ -159,7 +163,7 @@
     scene.add(group);
     const hud = document.createElement('div');
     hud.className = 'hud';
-    $('huds').appendChild(hud);
+    opts.huds.appendChild(hud);
     const fig = { p, group, card, art, ring, home, hud, key: null, glad: undefined, fallen: false };
     setFigureGladiator(fig);
     return fig;
@@ -248,7 +252,7 @@
     const el = document.createElement('div');
     el.className = `float ${cls || ''}`;
     el.textContent = text;
-    $('huds').appendChild(el);
+    opts.huds.appendChild(el);
     const f = { el, fig };
     floats.push(f);
     placeFloat(f);
@@ -261,7 +265,7 @@
   }
 
   function banner(text, sub, cls) {
-    const el = $('banner');
+    const el = opts.banner;
     el.className = `banner show ${cls || ''}`;
     el.innerHTML = `<div class="bt">${text}</div>${sub ? `<div class="bs">${sub}</div>` : ''}`;
     clearTimeout(banner.t);
@@ -367,6 +371,17 @@
   ]);
   coin.visible = false;
   scene.add(coin);
+  if (root.GLAD_COIN) { // the real coin's faces as discs on each side: Heads on top, Tails underneath
+    for (const [src, up] of [[root.GLAD_COIN.heads, 1], [root.GLAD_COIN.tails, -1]]) {
+      const t = loader.load(src);
+      t.encoding = THREE.sRGBEncoding;
+      const face = new THREE.Mesh(new THREE.CircleGeometry(0.53, 40), new THREE.MeshStandardMaterial({ map: t, metalness: 0.35, roughness: 0.4, emissive: 0x1a1004 }));
+      face.rotation.x = -up * Math.PI / 2; // faces +y (Heads) or -y (Tails)
+      face.position.y = up * 0.042;
+      coin.add(face);
+    }
+  }
+
   async function flipCoin(heads) {
     coin.visible = true;
     coin.rotation.set(0, 0, 0);
@@ -641,6 +656,7 @@
     const oResolve = g.resolveAttack.bind(g);
     g.resolveAttack = async (a, t, opt) => {
       if (!live(gen)) return new Promise(() => {});
+      if (!state.enabled) return oResolve(a, t, opt);
       const fa = figOf(a), ft = figOf(t);
       const final = !!(opt && opt.final);
       const prev = current; // a Furor Mortis counter-attack runs inside the killing blow
@@ -660,6 +676,7 @@
     const oDamage = g.takeDamage.bind(g);
     g.takeDamage = async (p, dmg, src) => {
       if (!live(gen)) return new Promise(() => {});
+      if (!state.enabled) return oDamage(p, dmg, src);
       const fig = figOf(p);
       if (dmg > 0 && fig) {
         if (src && src.killer && current && current.t === fig && !src.hades) {
@@ -690,6 +707,7 @@
     const oZero = g.reachZero.bind(g);
     g.reachZero = async (p, src) => {
       if (!live(gen)) return new Promise(() => {});
+      if (!state.enabled) return oZero(p, src);
       const fig = figOf(p);
       await oZero(p, src);
       if (!fig) return;
@@ -707,6 +725,7 @@
     const oCrowd = g.crowdRestless.bind(g);
     g.crowdRestless = async () => {
       if (!live(gen)) return new Promise(() => {});
+      if (!state.enabled) return oCrowd();
       const archers = g.turn === D.RULES.archerTurn;
       banner(archers ? "THE EMPEROR'S ARCHERS" : 'THE CROWD GROWS RESTLESS', archers ? 'Every living Gladiator loses 30 VITA' : 'Stones rain down: every living Gladiator loses 10 VITA', 'crowd');
       cam.focus = { target: new THREE.Vector3(0, 1, 0), yaw: cam.yaw, dist: 19, height: 11 };
@@ -719,65 +738,36 @@
     };
   }
 
-  function makeIO(gen) {
-    const never = () => new Promise(() => {});
-    return {
-      log(msg, cls) {
-        if (!live(gen)) return;
-        const li = document.createElement('li');
-        if (cls) li.className = cls;
-        li.innerHTML = msg;
-        const t = $('ticker');
-        t.appendChild(li);
-        while (t.children.length > 4) t.removeChild(t.firstChild);
-      },
-      update() {
-        if (!live(gen)) return;
-        syncFigures();
-        const g = state.game;
-        const phase = { equip: 'Equip Phase', attack: 'Attack Phase', setup: 'Setup', arenaEnd: 'Arena over', over: 'Game over' }[g.phase] || '';
-        const crowd = g.turn >= D.RULES.restlessTurn ? ' · 🪨 the crowd is restless' : '';
-        $('status').innerHTML = `Arena <b>${g.arena}</b> · Turn <b>${g.turn}</b> · ${phase}${crowd}`;
-      },
-      delay(ms) { return live(gen) ? wait(ms) : never(); },
-      choose() { return never(); },
-      humanEquip() { return never(); },
-      async showRoll(p, v) {
-        if (!live(gen)) return never();
-        const fig = state.figures.get(p);
-        if (fig && !state.bigOnly) floatText(fig, `🎲 ${v}`, 'roll');
-        if (!state.bigOnly) await wait(250);
-      },
-      async showFlip(label, heads) {
-        if (!live(gen)) return never();
-        banner('THE SACRED COIN', `${esc(label)}`, 'coin');
-        play('coin');
-        await flipCoin(heads);
-        play('coinLand', heads);
-        if (!heads && /Emperor/.test(label)) play('boo');
-        banner(heads ? 'HEADS' : 'TAILS', esc(label), heads ? 'heal' : 'kill');
-        await wait(500);
-      },
-      async showCard(kind, d, p) {
-        if (!live(gen)) return never();
-        if (kind === 'hades' && d.kind !== 'watch') banner(`👻 ${esc(d.name)}`, `${esc(p.name)} meddles from Hades`, 'hades');
-        if (!state.bigOnly) await wait(kind === 'hades' ? 600 : 250);
-      },
-      async showPack(a, t) {
-        if (!live(gen)) return never();
-        await packHunt(state.figures.get(a), state.figures.get(t));
-      },
-      packFormed() {},
-      async arenaEnd(g) {
-        if (!live(gen)) return never();
-        const w = g.players.find((p) => p.glad && p.glad.alive);
-        banner(w ? `${esc(w.name)} WINS ARENA ${g.arena}` : `NO WINNER IN ARENA ${g.arena}`, w ? `${esc(D.GLADIATORS[w.glad.key].name)} · ${'🌿'.repeat(w.laurels)}` : 'Nobody is left standing', 'win');
-        if (w) glow(state.figures.get(w), 0xf0c95c, 1600);
-        play('roar', 1.2, 2.4);
-        play('fanfare');
-        await wait(2600);
-      },
-    };
+  // ------------------------------------------------------------------ event helpers the page's io calls
+  async function roll(p, v) {
+    const fig = state.figures.get(p);
+    if (fig && !state.bigOnly) floatText(fig, `🎲 ${v}`, 'roll');
+    if (!state.bigOnly) await wait(250);
+  }
+  async function flip(label, heads) {
+    banner('THE SACRED COIN', `${esc(label)}`, 'coin');
+    play('coin');
+    await flipCoin(heads);
+    play('coinLand', heads);
+    if (!heads && /Emperor/.test(label)) play('boo');
+    banner(heads ? 'HEADS' : 'TAILS', esc(label), heads ? 'heal' : 'kill');
+    await wait(500);
+  }
+  async function card(kind, d, p) {
+    if (kind === 'hades' && d.kind !== 'watch') banner(`👻 ${esc(d.name)}`, `${esc(p.name)} meddles from Hades`, 'hades');
+    if (!state.bigOnly) await wait(kind === 'hades' ? 600 : 250);
+  }
+  async function pack(a, t) {
+    const fa = state.figures.get(a), ft = state.figures.get(t);
+    if (fa && ft) await packHunt(fa, ft);
+  }
+  async function arenaEnd(g) {
+    const w = g.players.find((p) => p.glad && p.glad.alive);
+    banner(w ? `${esc(w.name)} WINS ARENA ${g.arena}` : `NO WINNER IN ARENA ${g.arena}`, w ? `${esc(D.GLADIATORS[w.glad.key].name)} · ${'🌿'.repeat(w.laurels)}` : 'Nobody is left standing', 'win');
+    if (w && state.figures.get(w)) glow(state.figures.get(w), 0xf0c95c, 1600);
+    play('roar', 1.2, 2.4);
+    play('fanfare');
+    await wait(2600);
   }
 
   // ------------------------------------------------------------------ run
@@ -787,24 +777,13 @@
     for (const f of floats.splice(0)) f.el.remove();
   }
 
-  function start() {
+  function attach(g) {
     state.gen += 1;
     slowMo(false);
-    const gen = state.gen;
     clearFigures();
-    $('ticker').innerHTML = '';
-    $('end').hidden = true;
-    const n = +$('players').value;
-    const players = Array.from({ length: n }, (_, i) => ({ name: AI_NAMES[i], ai: true }));
-    const g = new Game({ players }, makeIO(gen));
     state.game = g;
-    hookGame(g, gen);
-    g.run().then((champ) => {
-      if (!live(gen)) return;
-      banner(`${esc(champ.name)} IS CHAMPION`, `Crowned after ${g.arena} arenas`, 'win');
-      $('end').hidden = false;
-      $('end-text').textContent = `${champ.name} won ${g.laurelsToWin} arenas and is crowned Champion of the Arena.`;
-    });
+    hookGame(g, state.gen);
+    syncFigures();
   }
 
   // ------------------------------------------------------------------ render loop
@@ -814,7 +793,7 @@
     camera.aspect = r.width / Math.max(1, r.height);
     camera.updateProjectionMatrix();
   }
-  window.addEventListener('resize', resize);
+  root.addEventListener('resize', () => { if (state.enabled) resize(); });
 
   canvas.addEventListener('pointerdown', (e) => { cam.drag = { x: e.clientX, yaw: cam.yaw }; canvas.setPointerCapture(e.pointerId); });
   canvas.addEventListener('pointermove', (e) => { if (cam.drag) cam.yaw = cam.drag.yaw - (e.clientX - cam.drag.x) * 0.006; });
@@ -826,6 +805,7 @@
   function frame(now) {
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
+    if (!state.enabled) { requestAnimationFrame(frame); return; } // nothing to draw while hidden
     if (cam.auto && !cam.drag && !cam.focus) cam.yaw += dt * 0.08;
     const f = cam.focus;
     const target = f ? f.target : cam.target;
@@ -858,22 +838,36 @@
   }
   curPos.set(Math.sin(cam.yaw) * cam.dist, cam.height, Math.cos(cam.yaw) * cam.dist);
 
-  // ------------------------------------------------------------------ controls
-  $('speed').onchange = (e) => { state.speed = +e.target.value; };
-  $('bigonly').onchange = (e) => { state.bigOnly = e.target.checked; };
-  $('btn-start').onclick = start;
-  $('btn-again').onclick = start;
-  $('btn-orbit').onclick = () => { cam.auto = !cam.auto; $('btn-orbit').setAttribute('aria-pressed', String(cam.auto)); };
-  $('btn-orbit').setAttribute('aria-pressed', String(cam.auto));
-  $('btn-sound').onclick = () => {
-    if (!audio.on) { if (!audioStart()) { $('btn-sound').textContent = 'No sound support'; return; } audio.on = true; setMurmur(true); play('roar', 0.7, 1.2); }
-    else { audio.on = false; setMurmur(false); }
-    $('btn-sound').setAttribute('aria-pressed', String(audio.on));
-    $('btn-sound').textContent = audio.on ? '🔊 Sound on' : '🔇 Sound off';
-  };
-
+  // ------------------------------------------------------------------ public API
+  function toggleSound() {
+    if (!audio.on) {
+      if (!audioStart()) return 'unsupported';
+      audio.on = true; setMurmur(true); play('roar', 0.7, 1.2);
+    } else { audio.on = false; setMurmur(false); }
+    return audio.on;
+  }
   resize();
   requestAnimationFrame(frame);
-  start();
-  window.__arena = state; // for testing
-})();
+  return {
+    attach,
+    sync: syncFigures,
+    setEnabled(on) {
+      state.enabled = !!on;
+      if (!on) { slowMo(false); setMurmur(false); } else { resize(); if (audio.on) setMurmur(true); }
+    },
+    get enabled() { return state.enabled; },
+    setSpeed(v) { state.speed = v; },
+    setBigOnly(v) { state.bigOnly = !!v; },
+    toggleOrbit() { cam.auto = !cam.auto; return cam.auto; },
+    get orbit() { return cam.auto; },
+    get soundOn() { return audio.on; },
+    toggleSound,
+    banner,
+    roll, flip, card, pack, arenaEnd,
+    resize,
+    state,
+  };
+  }
+
+  root.Arena3D = { create };
+})(window);

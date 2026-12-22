@@ -19,6 +19,7 @@
           <option value="0.08">Instant</option>
         </select>
       </label>
+      <button id="btn-3d" class="btn ghost" aria-pressed="false" title="Watch the fights in a 3D arena">3D arena</button>
       <button id="btn-rules" class="btn ghost">Rules</button>
       <button id="btn-new" class="btn ghost">New game</button>
     </div>
@@ -52,6 +53,21 @@
     </aside>
   </div>
 
+  <!-- 3D arena: shown while the fighting plays out when "3D arena" is on; steps aside for a human's Equip Phase. -->
+  <div id="a3" class="a3 hidden">
+    <canvas id="a3-canvas" aria-label="3D arena showing the Gladiators fighting"></canvas>
+    <div id="a3-huds" class="a3-huds"></div>
+    <div id="a3-banner" class="banner" role="status" aria-live="polite"></div>
+    <div class="a3-bar">
+      <span class="a3-brand">GLADIATOR</span>
+      <span id="a3-status" class="a3-status"></span>
+      <label class="a3-tog"><input type="checkbox" id="a3-big"> Big moments only</label>
+      <button id="a3-sound" class="btn ghost small" aria-pressed="false" title="Crowd, steel, coin and more. Off until you turn it on.">🔇 Sound off</button>
+      <button id="a3-2d" class="btn ghost small">Back to 2D</button>
+    </div>
+    <ol id="a3-ticker" class="a3-ticker" aria-live="off"></ol>
+  </div>
+
   <div id="modal" class="modal hidden" role="dialog" aria-modal="true"><div class="modal-box" id="modal-box"></div></div>
   <div id="toast" class="toast hidden"></div>
 
@@ -59,6 +75,7 @@
   <script src="js/data.js"></script>
   <script src="js/engine.js"></script>
   <script src="js/ai.js"></script>
+  <script src="js/arena3d.js"></script>
   <script src="js/ui.js"></script>
 </body>
 </html>
