@@ -84,7 +84,36 @@
     body.coinmo::after { box-shadow: inset 0 0 180px 70px rgba(0, 0, 0, .7); }
     .hud { transition: opacity .3s; }
     body.coinmo .hud { opacity: .12; }
-    @media (max-width: 560px) { .brand small { display: none; } .hud { min-width: 96px; font-size: 11px; } .hint { display: none; } }
+/* Attack summary along the bottom of the 3D arena */
+    .a3sum { position: absolute; left: 50%; bottom: calc(78px + env(safe-area-inset-bottom, 0px)); transform: translate(-50%, 12px); z-index: 5; opacity: 0; pointer-events: none; transition: opacity .25s, transform .25s;
+      display: grid; grid-template-columns: auto auto auto auto; align-items: center; gap: 6px 14px; max-width: calc(100vw - 32px);
+      background: rgba(20, 14, 9, .9); border: 1px solid #6b5132; border-radius: 12px; padding: 10px 14px; box-shadow: 0 8px 24px #000a;
+      font: 12px/1.3 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; color: #f2e8d5; }
+    .a3sum.show { opacity: 1; transform: translate(-50%, 0); }
+    .a3sum .side { display: grid; gap: 4px; justify-items: center; min-width: 0; }
+    .a3sum .who { font-weight: bold; white-space: nowrap; }
+    .a3sum .who span { color: #f0c95c; font-weight: normal; margin-left: 4px; }
+    .a3sum .tiles { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
+    .a3sum .tile { display: grid; justify-items: center; width: 74px; gap: 2px; }
+    .a3sum .tile .art { width: 64px; height: 64px; border-radius: 6px; border: 2px solid #d4a63a; background-color: #2b2018; background-size: 183.5% auto; background-position: 50% 39%; display: grid; place-items: center; font-size: 30px; }
+    .a3sum .tile.armor .art { border-color: #6f93b8; }
+    .a3sum .tile .art.none { color: #8a7a62; }
+    .a3sum .tile .tn { font-size: 11px; text-align: center; line-height: 1.15; }
+    .a3sum .tile .ts { font-size: 10px; color: #b4a387; font-variant-numeric: tabular-nums; }
+    .a3sum .tot { font-size: 11px; color: #b4a387; letter-spacing: .5px; font-variant-numeric: tabular-nums; }
+    .a3sum .vs { font-size: 22px; color: #d4a63a; }
+    .a3sum .res { display: grid; justify-items: center; min-width: 92px; }
+    .a3sum .res b { font: bold 34px Georgia, serif; line-height: 1; font-variant-numeric: tabular-nums; }
+    .a3sum .res small { font-size: 11px; color: #b4a387; text-align: center; max-width: 130px; }
+    .a3sum .res.hit b { color: #ffb19f; } .a3sum .res.crit b { color: #f0c95c; } .a3sum .res.kill b { color: #ff6a55; } .a3sum .res.miss b { color: #cfd8e3; font-size: 24px; } .a3sum .res.heal b { color: #8fd48a; }
+    .a3sum .detail { grid-column: 1 / -1; text-align: center; font-size: 11px; color: #b4a387; border-top: 1px solid #3a2d21; padding-top: 5px; }
+    @media (max-width: 640px) {
+      .a3sum { grid-template-columns: 1fr auto 1fr; padding: 8px; gap: 4px 8px; bottom: calc(70px + env(safe-area-inset-bottom, 0px)); }
+      .a3sum .res { grid-column: 1 / -1; }
+      .a3sum .tile { width: 58px; } .a3sum .tile .art { width: 50px; height: 50px; }
+    }
+    @media (prefers-reduced-motion: reduce) { .a3sum { transition: none; } }
+        @media (max-width: 560px) { .brand small { display: none; } .hud { min-width: 96px; font-size: 11px; } .hint { display: none; } }
     @media (prefers-reduced-motion: reduce) { .float { animation-duration: .01s; } .banner { transition: none; } }
   </style>
 </head>

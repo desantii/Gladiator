@@ -313,11 +313,11 @@
     const dir = to.clone().sub(from);
     const len = dir.length();
     const stop = from.clone().add(dir.multiplyScalar(Math.max(0, (len - 1.6) / len)));
-    await tween(auto ? 520 : 380, (t) => att.group.position.lerpVectors(from, stop, ease(t)));
+    await tween(auto ? 700 : 520, (t) => att.group.position.lerpVectors(from, stop, ease(t)));
   }
   async function retreat(att) {
     const from = att.group.position.clone();
-    await tween(320, (t) => att.group.position.lerpVectors(from, att.home, ease(t)));
+    await tween(420, (t) => att.group.position.lerpVectors(from, att.home, ease(t)));
   }
   async function shake(fig, color) {
     const base = fig.home.clone();
@@ -565,31 +565,32 @@
   }
 
   // ------------------------------------------------------------------ flying weapons, sparks and slow motion
+  // The square of each card's illustration (fractions of the card image): the art box's full height,
+  // centred horizontally. Shared by the flying weapon pictures and the attack summary tiles.
+  const ART_SQUARE = { x: 0.2275, y: 0.235, w: 0.545, h: 0.40 };
   const iconCache = new Map();
   function weaponIcon(key) {
     if (iconCache.has(key)) return iconCache.get(key);
+    const N = 256, B = 10;
     const c = document.createElement('canvas');
-    c.width = c.height = 128;
+    c.width = c.height = N;
     const g = c.getContext('2d');
     const tex = new THREE.CanvasTexture(c);
     tex.encoding = THREE.sRGBEncoding;
-    const ring = () => { g.lineWidth = 7; g.strokeStyle = '#d4a63a'; g.beginPath(); g.arc(64, 64, 59, 0, Math.PI * 2); g.stroke(); tex.needsUpdate = true; };
-    g.fillStyle = '#2b2018'; g.beginPath(); g.arc(64, 64, 60, 0, Math.PI * 2); g.fill();
+    const frame = () => { g.lineWidth = B; g.strokeStyle = '#d4a63a'; g.strokeRect(B / 2, B / 2, N - B, N - B); g.lineWidth = 2; g.strokeStyle = '#241d33'; g.strokeRect(B + 1, B + 1, N - 2 * B - 2, N - 2 * B - 2); tex.needsUpdate = true; };
+    g.fillStyle = '#2b2018'; g.fillRect(0, 0, N, N);
     if (FACES[key]) {
       const img = new Image();
       img.onload = () => {
         const W = img.naturalWidth, H = img.naturalHeight;
-        const sx = W * 0.2, sy = H * 0.25, sw = W * 0.6, sh = H * 0.38;
-        g.save(); g.beginPath(); g.arc(64, 64, 58, 0, Math.PI * 2); g.clip();
-        const scale = Math.max(128 / sw, 128 / sh);
-        g.drawImage(img, sx, sy, sw, sh, 64 - (sw * scale) / 2, 64 - (sh * scale) / 2, sw * scale, sh * scale);
-        g.restore(); ring();
+        g.drawImage(img, W * ART_SQUARE.x, H * ART_SQUARE.y, W * ART_SQUARE.w, H * ART_SQUARE.h, B, B, N - 2 * B, N - 2 * B);
+        frame();
       };
       img.src = FACES[key];
     } else { // fists
-      g.font = '64px serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('👊', 64, 70); ring();
+      g.font = '140px serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('👊', N / 2, N / 2 + 8);
     }
-    ring();
+    frame();
     iconCache.set(key, tex);
     return tex;
   }
@@ -620,31 +621,73 @@
   // The attacker's weapons fly at the target: they strike home on a hit, sail past on a miss.
   async function flyWeapons(att, tgt, { hit, heavy, kill }) {
     const keys = strikeKeys(att.p);
-    const from = att.group.position.clone().setY(1.8);
-    const to = tgt.group.position.clone().setY(1.5);
+    const from = att.group.position.clone().setY(3.1); // above the fighters' heads, so nothing hides it
+    const to = tgt.group.position.clone().setY(2.7);
     const sideDir = new THREE.Vector3().subVectors(to, from).cross(new THREE.Vector3(0, 1, 0)).normalize();
     const sprites = keys.map((k, i) => {
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: weaponIcon(k), transparent: true }));
-      sp.scale.setScalar(kill ? 1.1 : 0.85);
+      sp.scale.setScalar(0.6);
       sp.position.copy(from);
       scene.add(sp);
-      const off = (i - (keys.length - 1) / 2) * 0.6;
+      const off = (i - (keys.length - 1) / 2) * 1.2;
       const end = hit ? to.clone().add(sideDir.clone().multiplyScalar(off * 0.4)) : to.clone().add(sideDir.clone().multiplyScalar(1.8 + off)).setY(1.1);
-      return { sp, start: from.clone().add(sideDir.clone().multiplyScalar(off)), end, spin: (i % 2 ? -1 : 1) * (kill ? 2 : 4) };
+      return { sp, start: from.clone().add(sideDir.clone().multiplyScalar(off)), end, spin: (i % 2 ? -1 : 1) * (kill ? 0.5 : 0.8), size: kill ? 2.1 : 1.7 };
     });
     play('whoosh', kill);
-    await tween(kill ? 520 : 360, (t) => {
+    await tween(kill ? 900 : 700, (t) => {
       for (const s of sprites) {
         s.sp.position.lerpVectors(s.start, s.end, ease(t));
-        s.sp.position.y += Math.sin(t * Math.PI) * 0.6;
+        s.sp.position.y += Math.sin(t * Math.PI) * 0.9;
         s.sp.material.rotation = s.spin * t * Math.PI;
+        s.sp.scale.setScalar(0.6 + (s.size - 0.6) * Math.min(1, t * 1.6)); // grows as it flies
       }
     });
     if (hit) { play('steel', heavy || kill); sparks(to, kill ? 0xff5a3a : 0xffd37a, kill ? 40 : 22); }
     else play('swish');
-    await tween(220, (t) => { for (const s of sprites) { s.sp.material.opacity = 1 - t; if (!hit) s.sp.position.y -= 0.02; } });
+    await tween(320, (t) => { for (const s of sprites) { s.sp.material.opacity = 1 - t; if (!hit) s.sp.position.y -= 0.02; } });
     for (const s of sprites) { scene.remove(s.sp); s.sp.material.dispose(); }
   }
+  // Attack summary along the bottom: the attacker's weapons, the defender's armor and the result.
+  const summary = document.createElement('div');
+  summary.className = 'a3sum';
+  summary.setAttribute('role', 'status');
+  opts.huds.parentNode.appendChild(summary);
+  let summaryTimer = null;
+  function tile(key, name, stat, kind) {
+    const art = FACES[key] ? `<span class="art" style="background-image:url('${esc(FACES[key])}')"></span>` : `<span class="art none">${kind === 'fists' ? '👊' : '—'}</span>`;
+    return `<span class="tile ${kind}">${art}<span class="tn">${esc(name)}</span><span class="ts">${esc(stat)}</span></span>`;
+  }
+  function weaponTiles(p) {
+    const ws = p.glad.equipped.filter((c) => D.CARDS[c.key].type === 'weapon');
+    if (!ws.length) return tile(null, 'Fists', `ATK ${D.RULES.fists}`, 'fists');
+    return ws.map((c) => { const d = D.CARDS[c.key]; return tile(c.key, d.name, d.beast ? `ATK D×${d.beast}` : `ATK ${d.atk}`, 'weapon'); }).join('');
+  }
+  function armorTiles(p) {
+    const as = p.glad.equipped.filter((c) => D.CARDS[c.key].type === 'armor');
+    if (!as.length) return tile(null, 'No armor', 'DEF 0', 'none');
+    return as.map((c) => { const d = D.CARDS[c.key]; return tile(c.key, d.name, `DEF ${d.def}`, 'armor'); }).join('');
+  }
+  function showSummary(att, def, res) {
+    const g = state.game;
+    const totalDef = g.totalDef(def);
+    const ag = D.GLADIATORS[att.glad.key], dg = D.GLADIATORS[def.glad.key];
+    const resHTML = res.kind === 'miss'
+      ? `<span class="res miss"><b>DODGED</b><small>rolled ${res.roll != null ? res.roll : '?'} · needed more than ${res.dodge}</small></span>`
+      : res.kind === 'negated'
+        ? `<span class="res heal"><b>0</b><small>Armor of Hephaestus negates the hit</small></span>`
+        : `<span class="res ${res.lethal ? 'kill' : res.auto ? 'crit' : 'hit'}"><b>−${res.dmg}</b><small>${res.auto ? 'AUTO-HIT · armor ignored' : 'damage'}${res.lethal ? ' · falls!' : ''}</small></span>`;
+    summary.innerHTML = `
+      <div class="side"><div class="who">${esc(att.name)} <span>${esc(ag.name)}</span></div><div class="tiles">${weaponTiles(att)}</div><div class="tot">ATK ${esc(g.attackText(att))}</div></div>
+      <div class="vs">⚔</div>
+      <div class="side"><div class="who">${esc(def.name)} <span>${esc(dg.name)}</span></div><div class="tiles">${armorTiles(def)}</div><div class="tot">ARMOR ${totalDef}</div></div>
+      ${resHTML}
+      ${res.detail ? `<div class="detail">${esc(res.detail)}</div>` : ''}`;
+    summary.classList.add('show');
+    clearTimeout(summaryTimer);
+    summaryTimer = setTimeout(hideSummary, Math.max(2500, 4200 * state.speed));
+  }
+  function hideSummary() { clearTimeout(summaryTimer); summary.classList.remove('show'); }
+
   // Slow motion for killing blows: time stretches, colours drain and the camera pushes in.
   function slowMo(on, att, tgt) {
     if (on) {
@@ -680,14 +723,22 @@
       const fa = figOf(a), ft = figOf(t);
       const final = !!(opt && opt.final);
       const prev = current; // a Furor Mortis counter-attack runs inside the killing blow
-      const cur = { a: fa, t: ft, lunged: false, final };
+      const cur = { a: fa, t: ft, lunged: false, final, ap: a, tp: t };
       current = cur;
+      hideSummary();
       setFocus(fa, ft);
       if (final) banner('FUROR MORTIS', `${esc(a.name)} strikes back with a dying breath`, 'crit');
       else if (!state.bigOnly && a.glad.alive && fa && ft) { await lunge(fa, ft, false); cur.lunged = true; }
       const res = await oResolve(a, t, opt);
       if (cur.lunged) await retreat(fa);
-      if (!res.hit && big(false) && fa && ft) { const fly = flyWeapons(fa, ft, { hit: false }); floatText(ft, 'DODGE', 'miss'); await Promise.all([fly, sidestep(ft)]); }
+      if (!res.hit && big(false) && fa && ft) {
+        const fly = flyWeapons(fa, ft, { hit: false });
+        floatText(ft, 'DODGE', 'miss');
+        showSummary(a, t, { kind: 'miss', roll: state.lastRoll && state.lastRoll.p === a ? state.lastRoll.v : null, dodge: g.dodgeVs(t, a, false) });
+        await Promise.all([fly, sidestep(ft)]);
+        if (!state.bigOnly) await wait(500);
+      }
+      if (res.hit && cur.negated) showSummary(a, t, { kind: 'negated' });
       current = prev;
       setFocus(prev ? prev.a : null, prev ? prev.t : null);
       return res;
@@ -698,6 +749,7 @@
       if (!live(gen)) return new Promise(() => {});
       if (!state.enabled) return oDamage(p, dmg, src);
       const fig = figOf(p);
+      if (dmg <= 0 && src && src.killer && current && current.t === fig) current.negated = true;
       if (dmg > 0 && fig) {
         if (src && src.killer && current && current.t === fig && !src.hades) {
           const lethal = p.glad.vita - dmg <= 0;
@@ -706,8 +758,10 @@
           if (current.a) await flyWeapons(current.a, fig, { hit: true, heavy: current.auto, kill: lethal });
           if (current.auto) { floatText(fig, 'AUTO-HIT', 'crit'); }
           floatText(fig, `−${dmg}`, lethal ? 'kill' : 'hit');
+          showSummary(current.ap, p, { kind: 'hit', dmg, auto: current.auto, lethal, detail: current.dmgInfo && current.dmgInfo.detail });
           if (lethal) play('roar', 1.1, 2.2);
           await shake(fig);
+          if (!lethal && !state.bigOnly) await wait(700); // a beat to read the summary
           if (lethal) { await wait(250); slowMo(false); }
         } else if (src && src.hades) {
           play('ghost');
@@ -722,7 +776,7 @@
     };
 
     const oCompute = g.computeDamage.bind(g);
-    g.computeDamage = (a, t, auto) => { if (current) current.auto = auto; return oCompute(a, t, auto); };
+    g.computeDamage = (a, t, auto) => { const r = oCompute(a, t, auto); if (current) { current.auto = auto; current.dmgInfo = r; } return r; };
 
     const oZero = g.reachZero.bind(g);
     g.reachZero = async (p, src) => {
@@ -760,6 +814,7 @@
 
   // ------------------------------------------------------------------ event helpers the page's io calls
   async function roll(p, v) {
+    state.lastRoll = { p, v };
     const fig = state.figures.get(p);
     if (fig && !state.bigOnly) floatText(fig, `🎲 ${v}`, 'roll');
     if (!state.bigOnly) await wait(250);
@@ -799,6 +854,7 @@
 
   function attach(g) {
     state.gen += 1;
+    hideSummary();
     slowMo(false);
     clearFigures();
     state.game = g;
