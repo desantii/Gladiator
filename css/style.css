@@ -368,3 +368,33 @@ body.coinmo .a3 .hud { opacity: .12; }
   .deck-col { width: auto; }
   .deck .dt { font-size: 11px; } .deck .dc { font-size: 10.5px; }
 }
+
+/* Bigger player panels: a larger Gladiator portrait and larger type throughout */
+.players { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+.pp { padding: 14px; }
+.pp-name { font-size: 21px; }
+.pp-name .tag { font-size: 12px; }
+.laurels { font-size: 18px; }
+.pp-glad-row { gap: 12px; margin: 6px 0 10px; align-items: flex-start; }
+.glad-thumb { width: 84px; height: 108px; border-radius: 10px; background-size: 236% auto; background-position: 50% 39%; }
+.pp-glad { font-size: 18px; }
+.pp-glad .ab { font-size: 14.5px; line-height: 1.4; }
+.vita { height: 24px; border-radius: 12px; }
+.vita-txt { font-size: 14px; line-height: 23px; font-weight: bold; }
+.pp-stats { font-size: 15.5px; gap: 14px; margin: 10px 0; }
+.badges { gap: 6px; margin-bottom: 8px; }
+.badge { font-size: 13px; padding: 3px 8px; border-radius: 6px; }
+.chip { font-size: 14.5px; padding: 4px 10px; border-radius: 14px; }
+.chip.locked::after { font-size: 11px; }
+.chip button { font-size: 13px; }
+.empty { font-size: 14.5px; }
+.equip { gap: 6px; min-height: 30px; }
+.pp.dead::after { font-size: 13px; top: 12px; right: 14px; }
+@media (max-width: 560px) {
+  .players { grid-template-columns: minmax(0, 1fr); }
+  .glad-thumb { width: 70px; height: 90px; }
+  .top-actions { flex-wrap: wrap; gap: 6px; }
+  .top-actions .btn { padding-inline: 10px; }
+  .pp-name { font-size: 19px; }
+  .pp-glad { font-size: 16px; } .pp-glad .ab { font-size: 13.5px; }
+}
