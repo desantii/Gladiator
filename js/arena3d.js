@@ -15,6 +15,35 @@
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const reduceMotion = root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+
+  // What a Sacred Coin flip means, in plain words. ctx (optional) names the killer for Furor Mortis.
+  function coinVerdict(label, heads, ctx) {
+    const R = D.RULES;
+    const m1 = /^The Emperor's Favor for (.+)$/.exec(label);
+    if (m1) {
+      const n = m1[1];
+      return heads
+        ? { icon: '👍', title: 'THE EMPEROR SHOWS MERCY', text: `Medics rush onto the sand. ${n} is revived with ${R.reviveVita} VITA and fights on.`, tone: 'heal' }
+        : { icon: '👎', title: 'THUMBS DOWN', text: `The Emperor is not impressed. ${n} is removed from the arena as the crowd boos.`, tone: 'kill' };
+    }
+    const m2 = /^Furor Mortis: (.+)'s revenge$/.exec(label);
+    if (m2) {
+      const n = m2[1], k = ctx && ctx.killer ? ctx.killer.name : 'their killer';
+      return heads
+        ? { icon: '⚔️', title: 'FUROR MORTIS!', text: `With a dying breath, ${n} makes one final attack on ${k}.`, tone: 'crit' }
+        : { icon: '⛵', title: 'NO REVENGE', text: `${n} boards Charon's boat to Hades. There is no final attack.`, tone: 'dim' };
+    }
+    const h = Object.values(D.HADES).find((x) => x.name === label);
+    if (h) {
+      let eff = h.text.replace(/^Flip the Sacred Coin\.\s*Heads:\s*/i, '').replace(/\s*Tails:.*$/i, '');
+      eff = eff.charAt(0).toUpperCase() + eff.slice(1);
+      return heads
+        ? { icon: '👻', title: `${h.name.toUpperCase()}`, text: `Heads: ${eff}`, tone: 'hades' }
+        : { icon: '🌫️', title: 'THE UNDERWORLD STIRS…', text: `Tails: ${h.name} has no effect this time.`, tone: 'dim' };
+    }
+    return { icon: '🪙', title: heads ? 'HEADS' : 'TAILS', text: label, tone: heads ? 'heal' : 'kill' };
+  }
+
   function create(opts) {
   const state = { speed: 1, slow: 1, bigOnly: false, gen: 0, game: null, figures: new Map(), enabled: true };
 
@@ -192,58 +221,83 @@
       seats.push({ x: Math.cos(a) * rr, z: Math.sin(a) * rr, y: y - 0.2, rot: Math.atan2(-Math.cos(a), -Math.sin(a)), phase: Math.random() * 6, keen: 0.6 + Math.random() * 0.8, h: 0.9 + Math.random() * 0.2 });
     }
   }
+  // Spectators: seated figures built from simple shapes (torso, sash, folded legs, head with hair,
+  // arms with hands). Every part is one InstancedMesh, so hundreds of people cost a few draw calls.
   const TUNICS = [0x8a2c1f, 0xb8892a, 0x3f6f9e, 0xe8dcc4, 0x6d4a2a, 0x6d2018, 0x4e6577, 0xd4c3a0, 0x5c6b3a, 0x7a3b5e, 0xf2ead8, 0x9a5a2a];
-  const SKIN = [0xf1c8a0, 0xdcae84, 0xc08a5e, 0x9a6640, 0x70482c, 0xe6b98f];
-  const bodyGeo = new THREE.CylinderGeometry(0.13, 0.21, 0.52, 8); bodyGeo.translate(0, 0.26, 0);
-  const headGeo = new THREE.SphereGeometry(0.105, 10, 8); headGeo.translate(0, 0.64, 0);
-  const armGeo = new THREE.BoxGeometry(0.06, 0.3, 0.06); armGeo.translate(0, -0.15, 0); // pivots at the shoulder
-  const crowdBody = new THREE.InstancedMesh(bodyGeo, new THREE.MeshStandardMaterial({ roughness: 1 }), seats.length);
-  const crowdHead = new THREE.InstancedMesh(headGeo, new THREE.MeshStandardMaterial({ roughness: 0.9 }), seats.length);
-  const armMat = new THREE.MeshStandardMaterial({ roughness: 1 });
-  const crowdArmL = new THREE.InstancedMesh(armGeo, armMat, seats.length);
-  const crowdArmR = new THREE.InstancedMesh(armGeo, armMat, seats.length);
+  const SASHES = [0xf2ead8, 0xe8dcc4, 0x8a2c1f, 0x7a3b5e, 0xd4a63a, 0x3f6f9e];
+  const SKIN = [0xf1c8a0, 0xdcae84, 0xc08a5e, 0x9a6640, 0x70482c, 0xe6b98f, 0xb57d55];
+  const HAIR = [0x1c140e, 0x2e1f14, 0x4a3020, 0x6b4a2e, 0x8a8178, 0xb59a6a, 0x120c08];
+  const part = (geo, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => {
+    const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(sx, sy, sz));
+    geo.applyMatrix4(m);
+    return geo;
+  };
+  // seated pose, facing +z (towards the arena), origin on the seat
+  const torsoGeo = part(new THREE.CylinderGeometry(0.115, 0.16, 0.42, 10), 0, 0.31, 0);
+  const shoulderGeo = part(new THREE.SphereGeometry(0.13, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), 0, 0.5, 0, 0, 0, 0, 1.25, 0.45, 0.85);
+  const sashGeo = part(new THREE.BoxGeometry(0.06, 0.5, 0.25), 0.01, 0.33, 0.012, 0, 0, 0.62);
+  const thighGeo = part(new THREE.BoxGeometry(0.3, 0.12, 0.34), 0, 0.07, 0.15);
+  const shinGeo = part(new THREE.BoxGeometry(0.24, 0.32, 0.1), 0, -0.1, 0.3);
+  const headGeo = part(new THREE.SphereGeometry(0.095, 12, 10), 0, 0.66, 0.01, 0, 0, 0, 1, 1.15, 1);
+  const hairGeo = part(new THREE.SphereGeometry(0.1, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), 0, 0.68, -0.008, -0.25, 0, 0, 1.02, 1.1, 1.05);
+  const armGeo = part(new THREE.CylinderGeometry(0.032, 0.028, 0.32, 6), 0, -0.16, 0); // hangs from the shoulder pivot
+  const handGeo = part(new THREE.SphereGeometry(0.036, 8, 6), 0, -0.34, 0);
+  const N = seats.length;
+  const mat = () => new THREE.MeshStandardMaterial({ roughness: 0.95 });
+  const people = {
+    torso: new THREE.InstancedMesh(torsoGeo, mat(), N), shoulders: new THREE.InstancedMesh(shoulderGeo, mat(), N),
+    sash: new THREE.InstancedMesh(sashGeo, mat(), N), thighs: new THREE.InstancedMesh(thighGeo, mat(), N),
+    shins: new THREE.InstancedMesh(shinGeo, mat(), N), head: new THREE.InstancedMesh(headGeo, mat(), N),
+    hair: new THREE.InstancedMesh(hairGeo, mat(), N),
+    armL: new THREE.InstancedMesh(armGeo, mat(), N), armR: new THREE.InstancedMesh(armGeo, mat(), N),
+    handL: new THREE.InstancedMesh(handGeo, mat(), N), handR: new THREE.InstancedMesh(handGeo, mat(), N),
+  };
+  const pick = (arr) => arr[(Math.random() * arr.length) | 0];
   const col = new THREE.Color();
   seats.forEach((s, i) => {
-    const tunic = TUNICS[(Math.random() * TUNICS.length) | 0];
-    crowdBody.setColorAt(i, col.set(tunic));
-    crowdArmL.setColorAt(i, col.set(tunic));
-    crowdArmR.setColorAt(i, col.set(tunic));
-    crowdHead.setColorAt(i, col.set(SKIN[(Math.random() * SKIN.length) | 0]));
+    const tunic = pick(TUNICS), skin = pick(SKIN);
+    let sash = pick(SASHES); if (sash === tunic) sash = 0xf2ead8;
+    for (const k of ['torso', 'shoulders', 'thighs']) people[k].setColorAt(i, col.set(tunic));
+    people.sash.setColorAt(i, col.set(sash));
+    for (const k of ['shins', 'head', 'armL', 'armR', 'handL', 'handR']) people[k].setColorAt(i, col.set(skin));
+    people.hair.setColorAt(i, col.set(Math.random() < 0.15 ? 0x8a8178 : pick(HAIR)));
+    s.broad = 0.92 + Math.random() * 0.18;
   });
-  for (const m of [crowdBody, crowdHead, crowdArmL, crowdArmR]) { m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(m); }
+  for (const m of Object.values(people)) { m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.castShadow = false; scene.add(m); }
+  const BODY_PARTS = ['torso', 'shoulders', 'sash', 'thighs', 'shins', 'head', 'hair'];
   const dummy = new THREE.Object3D();
-  const armLocal = new THREE.Object3D();
-  const armMatrix = new THREE.Matrix4();
+  const limb = new THREE.Object3D();
+  const limbMatrix = new THREE.Matrix4();
   let crowdExcite = 0; // 0 calm … 1 on their feet
   function cheer(level) { crowdExcite = Math.max(crowdExcite, level); }
+  let crowdTick = 0;
   function animateCrowd(now, dt) {
-    crowdExcite = Math.max(0, crowdExcite - dt * 0.35);
+    crowdExcite = Math.max(0, crowdExcite - dt * 0.3);
+    if (crowdExcite < 0.02 && (crowdTick++ % 3)) return; // calm crowd: update every third frame
     const e = crowdExcite;
     seats.forEach((s, i) => {
-      const sway = reduceMotion ? 0 : Math.sin(now / 900 + s.phase) * 0.04;
-      const jump = reduceMotion ? 0 : e * s.keen * Math.max(0, Math.sin(now / 140 + s.phase)) * 0.28;
-      const stand = Math.min(1, e * 1.6) * 0.12 * s.keen; // they rise from their seats
-      dummy.position.set(s.x, s.y + jump + stand, s.z);
-      dummy.rotation.set(0, s.rot + sway, sway * 0.5);
-      dummy.scale.set(1, s.h, 1);
+      const sway = reduceMotion ? 0 : Math.sin(now / 1100 + s.phase) * 0.035;
+      const rise = reduceMotion ? 0 : Math.min(1, e * 1.7 * s.keen); // 0 seated … 1 standing
+      const jump = reduceMotion ? 0 : e * s.keen * Math.max(0, Math.sin(now / 150 + s.phase)) * 0.18;
+      dummy.position.set(s.x, s.y + rise * 0.16 + jump, s.z);
+      dummy.rotation.set(-rise * 0.08, s.rot + sway, sway * 0.4);
+      dummy.scale.set(s.broad, s.h, s.broad);
       dummy.updateMatrix();
-      crowdBody.setMatrixAt(i, dummy.matrix);
-      crowdHead.setMatrixAt(i, dummy.matrix);
-      // arms: hanging at their sides when calm, thrown up in a V (and waving) when cheering
+      for (const k of BODY_PARTS) people[k].setMatrixAt(i, dummy.matrix);
+      // arms: hands resting on the lap when calm; thrown up in a V and waving when cheering
       const raise = reduceMotion ? 0 : Math.min(1, Math.max(0, (e * s.keen - 0.25) * 2.5));
-      const wave = raise * Math.sin(now / 120 + s.phase) * 0.25;
-      for (const [mesh, side] of [[crowdArmL, -1], [crowdArmR, 1]]) {
-        armLocal.position.set(0.15 * side, 0.47, 0);
-        armLocal.rotation.set(0, 0, side * (0.12 + raise * (Math.PI - 0.55) + wave * side));
-        armLocal.updateMatrix();
-        armMatrix.multiplyMatrices(dummy.matrix, armLocal.matrix);
-        mesh.setMatrixAt(i, armMatrix);
+      const wave = raise * Math.sin(now / 120 + s.phase) * 0.3;
+      for (const [arm, hand, side] of [[people.armL, people.handL, -1], [people.armR, people.handR, 1]]) {
+        limb.position.set(0.15 * side, 0.49, 0.01);
+        // calm: forward onto the lap (x), slightly in; cheering: up and out (z)
+        limb.rotation.set(-0.75 * (1 - raise), 0, side * (0.08 + raise * (Math.PI - 0.5) + wave * side));
+        limb.updateMatrix();
+        limbMatrix.multiplyMatrices(dummy.matrix, limb.matrix);
+        arm.setMatrixAt(i, limbMatrix);
+        hand.setMatrixAt(i, limbMatrix);
       }
     });
-    crowdBody.instanceMatrix.needsUpdate = true;
-    crowdHead.instanceMatrix.needsUpdate = true;
-    crowdArmL.instanceMatrix.needsUpdate = true;
-    crowdArmR.instanceMatrix.needsUpdate = true;
+    for (const m of Object.values(people)) m.instanceMatrix.needsUpdate = true;
   }
 
   // Light: dusk sky plus flickering torches.
@@ -809,6 +863,23 @@
     await tween(320, (t) => { for (const s of sprites) { s.sp.material.opacity = 1 - t; if (!hit) s.sp.position.y -= 0.02; } });
     for (const s of sprites) { scene.remove(s.sp); s.sp.material.dispose(); }
   }
+  // Coin verdict: the face that landed and what it means, held long enough to read.
+  const verdict = document.createElement('div');
+  verdict.className = 'a3verdict';
+  verdict.setAttribute('role', 'status');
+  opts.huds.parentNode.appendChild(verdict);
+  async function showVerdict(v, heads) {
+    const face = root.GLAD_COIN ? (heads ? root.GLAD_COIN.heads : root.GLAD_COIN.tails) : null;
+    verdict.className = `a3verdict ${v.tone}`;
+    verdict.innerHTML = `${face ? `<span class="coinface" style="background-image:url('${esc(face)}')"></span>` : ''}
+      <div class="vt"><span class="vi">${v.icon}</span>${esc(v.title)}</div><div class="vx">${esc(v.text)}</div>`;
+    void verdict.offsetWidth;
+    verdict.classList.add('show');
+    await new Promise((r) => setTimeout(r, Math.max(2500, 4000 * state.speed))); // a few seconds to read
+    verdict.classList.remove('show');
+    await new Promise((r) => setTimeout(r, 250));
+  }
+
   // Attack summary along the bottom: the attacker's weapons, the defender's armor and the result.
   const summary = document.createElement('div');
   summary.className = 'a3sum';
@@ -943,6 +1014,7 @@
     const oZero = g.reachZero.bind(g);
     g.reachZero = async (p, src) => {
       if (!live(gen)) return new Promise(() => {});
+      state.zeroCtx = { p, killer: src && src.killer };
       if (!state.enabled) return oZero(p, src);
       const fig = figOf(p);
       await oZero(p, src);
@@ -987,8 +1059,8 @@
     await flipCoin(heads);
     play('coinLand', heads); cheer(heads ? 0.7 : 0.4);
     if (!heads && /Emperor/.test(label)) play('boo');
-    banner(heads ? 'HEADS' : 'TAILS', esc(label), heads ? 'heal' : 'kill');
-    await wait(500);
+    opts.banner.className = 'banner';
+    await showVerdict(coinVerdict(label, heads, state.zeroCtx), heads);
   }
   async function card(kind, d, p) {
     if (kind === 'hades' && d.kind !== 'watch') banner(`👻 ${esc(d.name)}`, `${esc(p.name)} meddles from Hades`, 'hades');
@@ -1017,6 +1089,7 @@
   function attach(g) {
     state.gen += 1;
     hideSummary();
+    verdict.classList.remove('show');
     slowMo(false);
     clearFigures();
     state.game = g;
@@ -1108,5 +1181,5 @@
   };
   }
 
-  root.Arena3D = { create };
+  root.Arena3D = { create, coinVerdict };
 })(window);

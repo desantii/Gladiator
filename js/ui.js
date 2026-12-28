@@ -197,6 +197,10 @@
         if (a3Visible()) return a3.arena.flip(label, heads);
         stage(`<div><span class="coin flipping${heads ? '' : ' tails'}">${heads ? 'HEADS' : 'TAILS'}</span><div class="lbl">Sacred Coin</div><div class="why">${esc(label)}</div></div>`);
         await wait(1200 * state.speed);
+        const v = window.Arena3D.coinVerdict(label, heads);
+        const face = window.GLAD_COIN ? (heads ? window.GLAD_COIN.heads : window.GLAD_COIN.tails) : null;
+        stage(`<div class="verdict2d ${v.tone}">${face ? `<span class="coinface" style="background-image:url('${esc(face)}')"></span>` : ''}<div class="vt">${v.icon} ${esc(v.title)}</div><div class="vx">${esc(v.text)}</div></div>`);
+        await new Promise((r) => setTimeout(r, Math.max(2500, 4000 * state.speed))); // a few seconds to read
       },
       async showPack(a, t) {
         if (!live()) return never();
@@ -342,9 +346,16 @@
 
   function renderDecks(g) {
     const e = g.equipDeck, a = g.attackDeck, h = g.hadesDeck;
+    const B = window.GLAD_BACKS;
+    if (B) for (const [id, k] of [['deck-equip', 'equip'], ['deck-attack', 'attack'], ['deck-hades', 'hades'], ['deck-glad', 'glad']]) {
+      const el = $(id);
+      if (!el.dataset.art) { el.style.backgroundImage = `url('${B[k]}')`; el.dataset.art = '1'; el.classList.add('has-art'); }
+    }
     $('deck-equip').innerHTML = `<div class="dt">EQUIPMENT</div><div class="dc">${e ? e.count : 0} cards<br>${e ? e.discard.length : 0} discarded</div>`;
     $('deck-attack').innerHTML = `<div class="dt">ATTACK</div><div class="dc">${a ? a.count : 0} left</div>`;
     $('deck-hades').innerHTML = `<div class="dt">HADES</div><div class="dc">${h ? h.count : 0} left</div>`;
+    const gd = g.gladDeck;
+    $('deck-glad').innerHTML = `<div class="dt">GLADIATORS</div><div class="dc">${gd ? gd.count : 0} left</div>`;
   }
 
   function renderHand(g) {

@@ -113,6 +113,22 @@
       .a3sum .tile { width: 58px; } .a3sum .tile .art { width: 50px; height: 50px; }
     }
     @media (prefers-reduced-motion: reduce) { .a3sum { transition: none; } }
+    /* Coin verdict: the face that landed and what it means */
+    .a3verdict { position: absolute; left: 50%; top: 22%; transform: translate(-50%, -10px) scale(.96); z-index: 6; opacity: 0; pointer-events: none; transition: opacity .3s, transform .3s;
+      display: grid; justify-items: center; gap: 8px; text-align: center; width: min(520px, calc(100vw - 32px)); padding: 16px 20px 18px;
+      background: rgba(20, 14, 9, .92); border: 1px solid #d4a63a; border-radius: 14px; box-shadow: 0 12px 36px #000b; color: #f2e8d5; font: 15px/1.45 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+    .a3verdict.show { opacity: 1; transform: translate(-50%, 0) scale(1); }
+    .a3verdict .coinface, .verdict2d .coinface { width: 84px; height: 84px; border-radius: 50%; background-size: cover; background-position: center; border: 3px solid #d4a63a; box-shadow: 0 4px 14px #000a; }
+    .a3verdict .vt { font: bold clamp(20px, 4.5vw, 30px) Georgia, serif; letter-spacing: 2px; color: #f0c95c; text-wrap: balance; }
+    .a3verdict .vi { margin-right: 8px; }
+    .a3verdict .vx { font-size: 16px; max-width: 44ch; text-wrap: balance; }
+    .a3verdict.heal .vt { color: #8fd48a; } .a3verdict.kill .vt { color: #ff8c75; } .a3verdict.crit .vt { color: #ffb15c; } .a3verdict.hades .vt { color: #b59ae0; } .a3verdict.dim .vt { color: #cfd8e3; }
+    .verdict2d { display: grid; justify-items: center; gap: 6px; text-align: center; }
+    .verdict2d .coinface { width: 64px; height: 64px; }
+    .verdict2d .vt { font-weight: bold; font-size: 15px; color: #f0c95c; letter-spacing: 1px; }
+    .verdict2d .vx { font-size: 12.5px; color: #f2e8d5; line-height: 1.35; }
+    .verdict2d.heal .vt { color: #8fd48a; } .verdict2d.kill .vt { color: #ff8c75; } .verdict2d.crit .vt { color: #ffb15c; } .verdict2d.hades .vt { color: #b59ae0; } .verdict2d.dim .vt { color: #cfd8e3; }
+    @media (prefers-reduced-motion: reduce) { .a3verdict { transition: none; } }
         @media (max-width: 560px) { .brand small { display: none; } .hud { min-width: 96px; font-size: 11px; } .hint { display: none; } }
     @media (prefers-reduced-motion: reduce) { .float { animation-duration: .01s; } .banner { transition: none; } }
   </style>

@@ -46,5 +46,7 @@
   };
   // The Sacred Coin: photos of the real coin, front (Heads) and back (Tails).
   root.GLAD_COIN = { heads: 'art/web/coin-heads.webp?v=1', tails: 'art/web/coin-tails.webp?v=1' };
+  // Deck backs (the user's card-back art).
+  root.GLAD_BACKS = { equip: 'art/web/back-equipment.webp?v=1', attack: 'art/web/back-attack.webp?v=1', hades: 'art/web/back-hades.webp?v=1', glad: 'art/web/back-gladiator.webp?v=1' };
   root.GLAD_ART = root.GLAD_ART || {};
 })(typeof window !== 'undefined' ? window : globalThis);
