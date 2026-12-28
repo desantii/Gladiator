@@ -350,16 +350,16 @@ body.coinmo .a3 .hud { opacity: .12; }
    (landscape cards) on the right. */
 .center { grid-template-columns: minmax(0, 1fr); }
 .decks { justify-content: center; align-items: center; flex-wrap: wrap; }
-.deck { width: auto; min-height: 0; padding: 0; gap: 0; overflow: hidden; background: #1a120b; border-color: #8a6a3a; justify-content: flex-start; }
+.deck { width: auto; min-height: 0; padding: 0; gap: 0; background: none; border: 0; box-shadow: none; justify-content: flex-start; }
 .deck.small { width: auto; min-height: 0; padding: 0; }
-.deck .dart { background-size: cover; background-position: center; background-repeat: no-repeat; }
+.deck .dart { background-size: cover; background-position: center; background-repeat: no-repeat; border: 2px solid #8a6a3a; border-radius: var(--radius); box-shadow: 3px 3px 0 #0006, 6px 6px 0 #0004; }
 /* one card size: tall decks are --cw wide; Attack and Hades are the same card turned sideways */
 .decks { --cw: 150px; }
 #deck-equip .dart, #deck-glad .dart { width: var(--cw); aspect-ratio: 825 / 1125; }
 #deck-attack .dart, #deck-hades .dart { width: calc(var(--cw) * 1125 / 825); aspect-ratio: 1125 / 825; }
 .deck .dt, .deck .dc { width: 100%; color: #f2e8d5; margin: 0; }
-.deck .dt { padding: 5px 4px 0; font-size: 12px; color: #f0c95c; }
-.deck .dc { padding: 1px 4px 6px; font-size: 11px; }
+.deck .dt { padding: 8px 4px 0; font-size: 12px; color: #f0c95c; }
+.deck .dc { padding: 1px 4px 2px; font-size: 11px; color: #cdbb99; }
 #deck-hades .dt { color: #c9b2f0; }
 .decks .stage { width: 240px; align-self: stretch; }
 @media (max-width: 560px) {
