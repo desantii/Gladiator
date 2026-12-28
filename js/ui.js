@@ -346,16 +346,13 @@
 
   function renderDecks(g) {
     const e = g.equipDeck, a = g.attackDeck, h = g.hadesDeck;
-    const B = window.GLAD_BACKS;
-    if (B) for (const [id, k] of [['deck-equip', 'equip'], ['deck-attack', 'attack'], ['deck-hades', 'hades'], ['deck-glad', 'glad']]) {
-      const el = $(id);
-      if (!el.dataset.art) { el.style.backgroundImage = `url('${B[k]}')`; el.dataset.art = '1'; el.classList.add('has-art'); }
-    }
-    $('deck-equip').innerHTML = `<div class="dt">EQUIPMENT</div><div class="dc">${e ? e.count : 0} cards<br>${e ? e.discard.length : 0} discarded</div>`;
-    $('deck-attack').innerHTML = `<div class="dt">ATTACK</div><div class="dc">${a ? a.count : 0} left</div>`;
-    $('deck-hades').innerHTML = `<div class="dt">HADES</div><div class="dc">${h ? h.count : 0} left</div>`;
+    const B = window.GLAD_BACKS || {};
+    const art = (k) => B[k] ? `<div class="dart" style="background-image:url('${B[k]}')"></div>` : '';
+    $('deck-equip').innerHTML = `${art('equip')}<div class="dt">EQUIPMENT</div><div class="dc">${e ? e.count : 0} cards · ${e ? e.discard.length : 0} discarded</div>`;
+    $('deck-attack').innerHTML = `${art('attack')}<div class="dt">ATTACK</div><div class="dc">${a ? a.count : 0} left</div>`;
+    $('deck-hades').innerHTML = `${art('hades')}<div class="dt">HADES</div><div class="dc">${h ? h.count : 0} left</div>`;
     const gd = g.gladDeck;
-    $('deck-glad').innerHTML = `<div class="dt">GLADIATORS</div><div class="dc">${gd ? gd.count : 0} left</div>`;
+    $('deck-glad').innerHTML = `${art('glad')}<div class="dt">GLADIATORS</div><div class="dc">${gd ? gd.count : 0} left</div>`;
   }
 
   function renderHand(g) {
