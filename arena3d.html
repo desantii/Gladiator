@@ -148,7 +148,7 @@
       <select id="speed"><option value="1.6">Slow</option><option value="1" selected>Normal</option><option value="0.5">Fast</option></select>
       <label class="tog"><input type="checkbox" id="bigonly"> Big moments only</label>
       <button class="btn ghost" id="btn-orbit" aria-pressed="true" title="Slowly circle the arena when nothing is happening">Orbit</button>
-      <button class="btn ghost" id="btn-sound" aria-pressed="false" title="Crowd, steel, coin and more. Off until you turn it on.">🔇 Sound off</button>
+      <button class="btn ghost" id="btn-sound" data-sound-toggle aria-pressed="true" title="Weapons, the crowd, the coin. Starts with your first click.">🔊 Sound on</button>
       <button class="btn" id="btn-start">New fight</button>
     </div>
   </header>
@@ -163,6 +163,7 @@
   <script src="js/data.js"></script>
   <script src="js/engine.js"></script>
   <script src="js/ai.js"></script>
+  <script src="js/sfx.js"></script>
   <script src="js/arena3d.js"></script>
   <script src="js/arena3d-watch.js"></script>
 </body>

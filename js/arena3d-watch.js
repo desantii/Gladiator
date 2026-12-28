@@ -74,6 +74,9 @@
     $('btn-sound').textContent = on ? '🔊 Sound on' : '🔇 Sound off';
   };
 
+  const syncSound = () => { const S = window.GladSfx; const on = !!S && (S.on || S.wanted); $('btn-sound').setAttribute('aria-pressed', String(on)); $('btn-sound').textContent = on ? '🔊 Sound on' : '🔇 Sound off'; };
+  if (window.GladSfx) window.GladSfx.onChange(syncSound);
+  syncSound();
   start();
   window.__arena = arena.state; // for testing
   window.__arenaApi = arena;

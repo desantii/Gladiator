@@ -23,7 +23,8 @@ Open `index.html` in any modern browser. There's nothing to install or build.
 | `js/ui.js`, `css/style.css`, `index.html` | Browser interface |
 | `tests/simulate.js` | Headless AI-vs-AI games that check rule invariants |
 | `lab.html`, `js/lab.js` | Balance lab: edit rules and card stats, run AI games, compare with v6.9 |
-| `js/arena3d.js` | 3D arena module (Three.js r128, loaded on first use): paper-miniature Gladiators, flying weapons, sound, slow-motion kills, the Sacred Coin with the real coin's faces. The game's **3D arena** button shows it during the fighting |
+| `js/arena3d.js` | 3D arena module (Three.js r128, loaded on first use): paper-miniature Gladiators, flying weapons, a seated crowd that follows the fight and cheers, slow-motion kills, the Sacred Coin with the real coin's faces. The game's **3D arena** button shows it during the fighting |
+| `js/sfx.js` | Sound, synthesised with Web Audio (no sound files), shared by the 2D game and the 3D arena: a sound for each weapon, armor blocks, the crowd's murmur, roars, applause, chants and boos, the coin and dice. On by default; it starts with the first click. The **Sound** button turns it off and is remembered |
 | `arena3d.html`, `js/arena3d-watch.js` | Watch-only page: computer players fight a full game in the 3D arena |
 | `art/` | Card images (see `art/README.md`) |
 

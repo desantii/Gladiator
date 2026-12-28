@@ -221,80 +221,135 @@
       seats.push({ x: Math.cos(a) * rr, z: Math.sin(a) * rr, y: y - 0.2, rot: Math.atan2(-Math.cos(a), -Math.sin(a)), phase: Math.random() * 6, keen: 0.6 + Math.random() * 0.8, h: 0.9 + Math.random() * 0.2 });
     }
   }
-  // Spectators: seated figures built from simple shapes (torso, sash, folded legs, head with hair,
-  // arms with hands). Every part is one InstancedMesh, so hundreds of people cost a few draw calls.
+  // Spectators: seated Romans built from smooth shapes. A shaped torso and neck, a toga draped over one
+  // shoulder, folded legs, a head with a nose, and one of several hairstyles (short, bald, a bun, a veil),
+  // some with beards. Heads turn to follow the fight; arms bend at the elbow, resting on the lap when calm,
+  // clapping as the action builds and thrown up, fists pumping, at its peak. Every part is one InstancedMesh.
   const TUNICS = [0x8a2c1f, 0xb8892a, 0x3f6f9e, 0xe8dcc4, 0x6d4a2a, 0x6d2018, 0x4e6577, 0xd4c3a0, 0x5c6b3a, 0x7a3b5e, 0xf2ead8, 0x9a5a2a];
-  const SASHES = [0xf2ead8, 0xe8dcc4, 0x8a2c1f, 0x7a3b5e, 0xd4a63a, 0x3f6f9e];
+  const TOGAS = [0xf2ead8, 0xe8dcc4, 0xd9ccb0, 0xf2ead8, 0x8a2c1f, 0x7a3b5e, 0xc9a24a, 0x3f6f9e];
+  const VEILS = [0xe8dcc4, 0x7a3b5e, 0x3f6f9e, 0xb8892a, 0x8a2c1f, 0x5c6b3a];
   const SKIN = [0xf1c8a0, 0xdcae84, 0xc08a5e, 0x9a6640, 0x70482c, 0xe6b98f, 0xb57d55];
-  const HAIR = [0x1c140e, 0x2e1f14, 0x4a3020, 0x6b4a2e, 0x8a8178, 0xb59a6a, 0x120c08];
-  const part = (geo, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => {
-    const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(sx, sy, sz));
-    geo.applyMatrix4(m);
+  const HAIR = [0x1c140e, 0x2e1f14, 0x4a3020, 0x6b4a2e, 0x120c08, 0x3a2618];
+  const xf = (geo, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => {
+    geo.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(sx, sy, sz)));
     return geo;
   };
-  // seated pose, facing +z (towards the arena), origin on the seat
-  const torsoGeo = part(new THREE.CylinderGeometry(0.115, 0.16, 0.42, 10), 0, 0.31, 0);
-  const shoulderGeo = part(new THREE.SphereGeometry(0.13, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), 0, 0.5, 0, 0, 0, 0, 1.25, 0.45, 0.85);
-  const sashGeo = part(new THREE.BoxGeometry(0.06, 0.5, 0.25), 0.01, 0.33, 0.012, 0, 0, 0.62);
-  const thighGeo = part(new THREE.BoxGeometry(0.3, 0.12, 0.34), 0, 0.07, 0.15);
-  const shinGeo = part(new THREE.BoxGeometry(0.24, 0.32, 0.1), 0, -0.1, 0.3);
-  const headGeo = part(new THREE.SphereGeometry(0.095, 12, 10), 0, 0.66, 0.01, 0, 0, 0, 1, 1.15, 1);
-  const hairGeo = part(new THREE.SphereGeometry(0.1, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), 0, 0.68, -0.008, -0.25, 0, 0, 1.02, 1.1, 1.05);
-  const armGeo = part(new THREE.CylinderGeometry(0.032, 0.028, 0.32, 6), 0, -0.16, 0); // hangs from the shoulder pivot
-  const handGeo = part(new THREE.SphereGeometry(0.036, 8, 6), 0, -0.34, 0);
+  // torso: a lathed profile from the hips up to the neck (seated, origin on the seat)
+  const torsoProfile = [[0.0, 0.08], [0.15, 0.08], [0.15, 0.16], [0.12, 0.3], [0.15, 0.44], [0.16, 0.5], [0.1, 0.55], [0.045, 0.58], [0.045, 0.64], [0, 0.64]].map(([r, y]) => new THREE.Vector2(r, y));
+  const torsoGeo = xf(new THREE.LatheGeometry(torsoProfile, 14), 0, 0, 0, 0, 0, 0, 1, 1, 0.72);
+  const togaGeo = xf(new THREE.CylinderGeometry(0.03, 0.05, 0.56, 8, 1), 0.02, 0.33, 0.0, 0, 0, 0.62, 1, 1, 3.6); // a broad fold from shoulder to hip
+  const lapGeo = xf(new THREE.BoxGeometry(0.29, 0.13, 0.32), 0, 0.08, 0.14);
+  const skirtGeo = xf(new THREE.CylinderGeometry(0.16, 0.19, 0.24, 12, 1, true), 0, -0.05, 0.27, 0, 0, 0, 1, 1, 0.55);
+  const feetGeo = xf(new THREE.BoxGeometry(0.24, 0.05, 0.12), 0, -0.24, 0.33);
+  // the head and everything on it share the head's matrix (a pivot at the neck)
+  const headGeo = xf(new THREE.SphereGeometry(0.092, 14, 12), 0, 0.1, 0.005, 0, 0, 0, 0.95, 1.12, 1);
+  const noseGeo = xf(new THREE.ConeGeometry(0.016, 0.04, 6), 0, 0.095, 0.098, Math.PI / 2, 0, 0);
+  const hairShortGeo = xf(new THREE.SphereGeometry(0.097, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.52), 0, 0.115, -0.006, -0.32, 0, 0, 1, 1.1, 1.04);
+  const bunGeo = xf(new THREE.SphereGeometry(0.05, 10, 8), 0, 0.15, -0.09);
+  const veilGeo = xf(new THREE.SphereGeometry(0.115, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62), 0, 0.1, -0.012, -0.35, 0, 0, 1, 1.25, 1.05);
+  const beardGeo = xf(new THREE.SphereGeometry(0.07, 10, 8, 0, Math.PI * 2, Math.PI * 0.45, Math.PI * 0.55), 0, 0.085, 0.022, 0, 0, 0, 1, 1, 0.95);
+  // arms: upper arm from the shoulder, forearm from the elbow (each pivots at its top), hand at the wrist
+  const upperGeo = xf(new THREE.CylinderGeometry(0.036, 0.031, 0.2, 8), 0, -0.1, 0);
+  const foreGeo = xf(new THREE.CylinderGeometry(0.03, 0.025, 0.19, 8), 0, -0.095, 0);
+  const handGeo = xf(new THREE.SphereGeometry(0.033, 8, 6), 0, -0.21, 0, 0, 0, 0, 0.9, 1.15, 0.7);
   const N = seats.length;
-  const mat = () => new THREE.MeshStandardMaterial({ roughness: 0.95 });
+  const mat = (o = {}) => new THREE.MeshStandardMaterial({ roughness: 0.9, ...o });
+  const im = (geo, m) => new THREE.InstancedMesh(geo, m || mat(), N);
   const people = {
-    torso: new THREE.InstancedMesh(torsoGeo, mat(), N), shoulders: new THREE.InstancedMesh(shoulderGeo, mat(), N),
-    sash: new THREE.InstancedMesh(sashGeo, mat(), N), thighs: new THREE.InstancedMesh(thighGeo, mat(), N),
-    shins: new THREE.InstancedMesh(shinGeo, mat(), N), head: new THREE.InstancedMesh(headGeo, mat(), N),
-    hair: new THREE.InstancedMesh(hairGeo, mat(), N),
-    armL: new THREE.InstancedMesh(armGeo, mat(), N), armR: new THREE.InstancedMesh(armGeo, mat(), N),
-    handL: new THREE.InstancedMesh(handGeo, mat(), N), handR: new THREE.InstancedMesh(handGeo, mat(), N),
+    torso: im(torsoGeo), toga: im(togaGeo, mat({ roughness: 1 })), lap: im(lapGeo), skirt: im(skirtGeo, mat({ side: THREE.DoubleSide })), feet: im(feetGeo),
+    head: im(headGeo, mat({ roughness: 0.75 })), nose: im(noseGeo), hair: im(hairShortGeo), bun: im(bunGeo), veil: im(veilGeo, mat({ roughness: 1 })), beard: im(beardGeo),
+    upperL: im(upperGeo), upperR: im(upperGeo), foreL: im(foreGeo), foreR: im(foreGeo), handL: im(handGeo), handR: im(handGeo),
   };
   const pick = (arr) => arr[(Math.random() * arr.length) | 0];
   const col = new THREE.Color();
+  const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
   seats.forEach((s, i) => {
-    const tunic = pick(TUNICS), skin = pick(SKIN);
-    let sash = pick(SASHES); if (sash === tunic) sash = 0xf2ead8;
-    for (const k of ['torso', 'shoulders', 'thighs']) people[k].setColorAt(i, col.set(tunic));
-    people.sash.setColorAt(i, col.set(sash));
-    for (const k of ['shins', 'head', 'armL', 'armR', 'handL', 'handR']) people[k].setColorAt(i, col.set(skin));
-    people.hair.setColorAt(i, col.set(Math.random() < 0.15 ? 0x8a8178 : pick(HAIR)));
-    s.broad = 0.92 + Math.random() * 0.18;
+    const tunic = pick(TUNICS), skin = pick(SKIN), hair = Math.random() < 0.12 ? 0x8a8178 : pick(HAIR);
+    let toga = pick(TOGAS); if (toga === tunic) toga = 0xf2ead8;
+    s.woman = Math.random() < 0.4;
+    s.style = s.woman ? (Math.random() < 0.45 ? 'veil' : 'bun') : (Math.random() < 0.15 ? 'bald' : 'short');
+    s.beard = !s.woman && Math.random() < 0.35;
+    s.toga = Math.random() < 0.7;
+    s.broad = s.woman ? 0.88 + Math.random() * 0.1 : 0.95 + Math.random() * 0.15;
+    s.look = 0; s.lookPitch = 0;
+    for (const k of ['torso', 'upperL', 'upperR', 'lap', 'skirt']) people[k].setColorAt(i, col.set(tunic));
+    people.toga.setColorAt(i, col.set(toga));
+    people.feet.setColorAt(i, col.set(0x5b3a22));
+    for (const k of ['head', 'nose', 'foreL', 'foreR', 'handL', 'handR']) people[k].setColorAt(i, col.set(skin));
+    for (const k of ['hair', 'bun', 'beard']) people[k].setColorAt(i, col.set(hair));
+    people.veil.setColorAt(i, col.set(pick(VEILS)));
+    // unused parts are scaled to nothing once, and never touched again
+    if (!s.toga) people.toga.setMatrixAt(i, ZERO);
+    if (s.style !== 'bun') people.bun.setMatrixAt(i, ZERO);
+    if (s.style !== 'veil') people.veil.setMatrixAt(i, ZERO);
+    if (s.style !== 'short') people.hair.setMatrixAt(i, ZERO);
+    if (!s.beard) people.beard.setMatrixAt(i, ZERO);
   });
   for (const m of Object.values(people)) { m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.castShadow = false; scene.add(m); }
-  const BODY_PARTS = ['torso', 'shoulders', 'sash', 'thighs', 'shins', 'head', 'hair'];
+  const BODY = ['torso', 'lap', 'skirt', 'feet'];
+  const HEAD = ['head', 'nose'];
   const dummy = new THREE.Object3D();
-  const limb = new THREE.Object3D();
-  const limbMatrix = new THREE.Matrix4();
+  const loc = new THREE.Object3D();
+  const headM = new THREE.Matrix4(), upM = new THREE.Matrix4(), foreM = new THREE.Matrix4();
   let crowdExcite = 0; // 0 calm … 1 on their feet
   function cheer(level) { crowdExcite = Math.max(crowdExcite, level); }
   let crowdTick = 0;
+  const lookAt = new THREE.Vector3();
   function animateCrowd(now, dt) {
     crowdExcite = Math.max(0, crowdExcite - dt * 0.3);
-    if (crowdExcite < 0.02 && (crowdTick++ % 3)) return; // calm crowd: update every third frame
+    if (crowdExcite < 0.02 && (crowdTick++ % 2)) return; // calm crowd: update every other frame
     const e = crowdExcite;
+    lookAt.copy(cam.focus ? cam.focus.target : curTarget);
+    const follow = Math.min(1, dt * 3);
     seats.forEach((s, i) => {
-      const sway = reduceMotion ? 0 : Math.sin(now / 1100 + s.phase) * 0.035;
-      const rise = reduceMotion ? 0 : Math.min(1, e * 1.7 * s.keen); // 0 seated … 1 standing
-      const jump = reduceMotion ? 0 : e * s.keen * Math.max(0, Math.sin(now / 150 + s.phase)) * 0.18;
-      dummy.position.set(s.x, s.y + rise * 0.16 + jump, s.z);
-      dummy.rotation.set(-rise * 0.08, s.rot + sway, sway * 0.4);
+      const fidget = reduceMotion ? 0 : Math.sin(now / 1300 + s.phase) * 0.03;
+      const k = e * s.keen;
+      const rise = reduceMotion ? 0 : Math.min(1, k * 1.7); // 0 seated … 1 standing
+      const jump = reduceMotion ? 0 : k * Math.max(0, Math.sin(now / 150 + s.phase)) * 0.16;
+      dummy.position.set(s.x, s.y + rise * 0.17 + jump, s.z);
+      dummy.rotation.set(-rise * 0.08 + fidget * 0.5, s.rot, fidget * 0.4);
       dummy.scale.set(s.broad, s.h, s.broad);
       dummy.updateMatrix();
-      for (const k of BODY_PARTS) people[k].setMatrixAt(i, dummy.matrix);
-      // arms: hands resting on the lap when calm; thrown up in a V and waving when cheering
-      const raise = reduceMotion ? 0 : Math.min(1, Math.max(0, (e * s.keen - 0.25) * 2.5));
-      const wave = raise * Math.sin(now / 120 + s.phase) * 0.3;
-      for (const [arm, hand, side] of [[people.armL, people.handL, -1], [people.armR, people.handR, 1]]) {
-        limb.position.set(0.15 * side, 0.49, 0.01);
-        // calm: forward onto the lap (x), slightly in; cheering: up and out (z)
-        limb.rotation.set(-0.75 * (1 - raise), 0, side * (0.08 + raise * (Math.PI - 0.5) + wave * side));
-        limb.updateMatrix();
-        limbMatrix.multiplyMatrices(dummy.matrix, limb.matrix);
-        arm.setMatrixAt(i, limbMatrix);
-        hand.setMatrixAt(i, limbMatrix);
+      for (const b of BODY) people[b].setMatrixAt(i, dummy.matrix);
+      if (s.toga) people.toga.setMatrixAt(i, dummy.matrix);
+      // the head turns toward the action (within what a neck allows) and tips down to the sand
+      let want = Math.atan2(lookAt.x - s.x, lookAt.z - s.z) - s.rot;
+      want = Math.atan2(Math.sin(want), Math.cos(want));
+      want = Math.max(-1.1, Math.min(1.1, want));
+      s.look += (want - s.look) * follow;
+      s.lookPitch += ((reduceMotion ? 0.3 : 0.32 - k * 0.25) - s.lookPitch) * follow;
+      loc.position.set(0, 0.6, 0.0);
+      loc.rotation.set(s.lookPitch, s.look, fidget);
+      loc.scale.set(1, 1, 1);
+      loc.updateMatrix();
+      headM.multiplyMatrices(dummy.matrix, loc.matrix);
+      for (const h of HEAD) people[h].setMatrixAt(i, headM);
+      if (s.style === 'short') people.hair.setMatrixAt(i, headM);
+      else if (s.style === 'bun') people.bun.setMatrixAt(i, headM);
+      else if (s.style === 'veil') people.veil.setMatrixAt(i, headM);
+      if (s.beard) people.beard.setMatrixAt(i, headM);
+      // arms: rest → clap → cheer
+      const clap = reduceMotion ? 0 : Math.min(1, Math.max(0, (k - 0.12) * 4)) * (1 - Math.min(1, Math.max(0, (k - 0.45) * 3)));
+      const up = reduceMotion ? 0 : Math.min(1, Math.max(0, (k - 0.45) * 3));
+      const beat = Math.sin(now / 105 + s.phase);
+      for (const [U, F, H, side] of [[people.upperL, people.foreL, people.handL, -1], [people.upperR, people.foreR, people.handR, 1]]) {
+        // shoulder: rest = down and a little forward; clap = forward; cheer = up and out
+        const sx = -0.35 * (1 - clap - up) - 1.15 * clap - 0.3 * up;
+        const sz = side * (0.12 * (1 - up) + up * (2.5 + Math.sin(now / 130 + s.phase + side) * 0.15)) - side * clap * 0.35;
+        loc.position.set(0.155 * side, 0.5, 0.0);
+        loc.rotation.set(sx, 0, sz);
+        loc.updateMatrix();
+        upM.multiplyMatrices(dummy.matrix, loc.matrix);
+        U.setMatrixAt(i, upM);
+        // elbow: rest = forearm forward onto the lap; clap = forearms up, hands meeting on the beat; cheer = fist pumps
+        const ex = -1.2 * (1 - clap - up) - 0.9 * clap - (0.25 + Math.max(0, beat) * 0.6) * up;
+        const ez = clap * side * (-0.55 + Math.max(0, beat) * 0.35);
+        loc.position.set(0, -0.2, 0);
+        loc.rotation.set(ex, 0, ez);
+        loc.updateMatrix();
+        foreM.multiplyMatrices(upM, loc.matrix);
+        F.setMatrixAt(i, foreM);
+        H.setMatrixAt(i, foreM);
       }
     });
     for (const m of Object.values(people)) m.instanceMatrix.needsUpdate = true;
@@ -687,98 +742,10 @@
   }
 
 
-  // ------------------------------------------------------------------ sound (synthesised with Web Audio, off until the viewer turns it on)
-  const audio = { ctx: null, on: false, master: null, noise: null, murmur: null };
-  function audioStart() {
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return false;
-    if (!audio.ctx) {
-      const ctx = new AC();
-      audio.ctx = ctx;
-      audio.master = ctx.createGain();
-      audio.master.gain.value = 0.55;
-      audio.master.connect(ctx.destination);
-      const buf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
-      const d = buf.getChannelData(0);
-      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-      audio.noise = buf;
-    }
-    audio.ctx.resume();
-    return true;
-  }
-  function noise(dest, { type = 'bandpass', freq = 1000, q = 1, gain = 0.5, attack = 0.01, decay = 0.3, at = 0, sweep } = {}) {
-    const ctx = audio.ctx, t = ctx.currentTime + at;
-    const src = ctx.createBufferSource();
-    src.buffer = audio.noise;
-    src.loop = true;
-    const f = ctx.createBiquadFilter();
-    f.type = type;
-    f.frequency.setValueAtTime(freq, t);
-    if (sweep) f.frequency.exponentialRampToValueAtTime(sweep, t + attack + decay);
-    f.Q.value = q;
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(gain, t + attack);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + attack + decay);
-    src.connect(f).connect(g).connect(dest || audio.master);
-    src.start(t, Math.random());
-    src.stop(t + attack + decay + 0.05);
-  }
-  function tone(freq, { type = 'sine', gain = 0.3, attack = 0.005, decay = 0.4, at = 0, to } = {}) {
-    const ctx = audio.ctx, t = ctx.currentTime + at;
-    const o = ctx.createOscillator();
-    o.type = type;
-    o.frequency.setValueAtTime(freq, t);
-    if (to) o.frequency.exponentialRampToValueAtTime(to, t + attack + decay);
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(gain, t + attack);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + attack + decay);
-    o.connect(g).connect(audio.master);
-    o.start(t);
-    o.stop(t + attack + decay + 0.05);
-  }
-  const sfx = {
-    whoosh(slow) { noise(null, { freq: 500, sweep: 2400, q: 2, gain: 0.25, attack: 0.08, decay: slow ? 0.6 : 0.25 }); },
-    steel(heavy) { // a clang: a short bright noise burst plus inharmonic metallic partials
-      noise(null, { type: 'highpass', freq: 2500, gain: 0.5, attack: 0.002, decay: 0.07 });
-      for (const f of [523, 1311, 2203, 3144]) tone(f * (0.97 + Math.random() * 0.06), { type: 'triangle', gain: heavy ? 0.16 : 0.1, decay: heavy ? 1.1 : 0.55 });
-    },
-    thud() { tone(130, { to: 38, gain: 0.6, decay: 0.55 }); noise(null, { type: 'lowpass', freq: 400, gain: 0.35, decay: 0.3 }); },
-    swish() { noise(null, { freq: 1800, sweep: 700, q: 1.5, gain: 0.18, attack: 0.04, decay: 0.2 }); },
-    coin() { for (let i = 0; i < 6; i++) tone(2600 + Math.random() * 500, { gain: 0.09, decay: 0.08, at: i * 0.14 }); },
-    coinLand(heads) { tone(heads ? 3135 : 2349, { gain: 0.22, decay: 1.2 }); tone(heads ? 4186 : 2793, { gain: 0.12, decay: 1.0, at: 0.02 }); },
-    roar(level = 1, dur = 1.6) { // the crowd: two bands of noise swelling and fading
-      noise(null, { freq: 650, q: 0.7, gain: 0.35 * level, attack: 0.35, decay: dur });
-      noise(null, { freq: 1500, q: 0.9, gain: 0.18 * level, attack: 0.3, decay: dur * 0.9 });
-    },
-    boo() { tone(180, { type: 'sawtooth', to: 120, gain: 0.05, attack: 0.3, decay: 1.2 }); noise(null, { freq: 400, q: 1.2, gain: 0.25, attack: 0.3, decay: 1.2 }); },
-    stones() { for (let i = 0; i < 14; i++) noise(null, { type: 'highpass', freq: 1800 + Math.random() * 1500, gain: 0.3, attack: 0.002, decay: 0.04, at: 0.25 + Math.random() * 0.8 }); },
-    arrows() { for (let i = 0; i < 8; i++) noise(null, { freq: 3000, sweep: 900, q: 3, gain: 0.15, attack: 0.03, decay: 0.18, at: Math.random() * 0.6 }); for (let i = 0; i < 6; i++) tone(220, { to: 90, gain: 0.25, decay: 0.08, at: 0.7 + Math.random() * 0.3 }); },
-    growl() { for (const at of [0, 0.25]) tone(95, { type: 'sawtooth', to: 70, gain: 0.18, attack: 0.03, decay: 0.35, at }); tone(320, { type: 'square', to: 190, gain: 0.08, decay: 0.12, at: 0.55 }); tone(300, { type: 'square', to: 180, gain: 0.08, decay: 0.12, at: 0.75 }); },
-    heartbeat() { tone(60, { gain: 0.5, decay: 0.15 }); tone(55, { gain: 0.4, decay: 0.18, at: 0.22 }); },
-    fanfare() { [[392, 0], [523, 0.18], [659, 0.36], [784, 0.54]].forEach(([f, at]) => { tone(f, { type: 'sawtooth', gain: 0.07, attack: 0.03, decay: at === 0.54 ? 1.1 : 0.22, at }); tone(f / 2, { type: 'triangle', gain: 0.06, decay: 0.3, at }); }); },
-    ghost() { tone(440, { type: 'sine', to: 220, gain: 0.08, attack: 0.2, decay: 1.0 }); tone(466, { type: 'sine', to: 233, gain: 0.06, attack: 0.25, decay: 1.0 }); },
-  };
-  function play(name, ...args) { if (audio.on && audio.ctx) { try { sfx[name](...args); } catch (e) { /* audio is optional */ } } }
-  function setMurmur(on) { // the crowd's constant background murmur while sound is on
-    if (!audio.ctx) return;
-    if (on && !audio.murmur) {
-      const ctx = audio.ctx;
-      const src = ctx.createBufferSource();
-      src.buffer = audio.noise; src.loop = true;
-      const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 520; f.Q.value = 0.6;
-      const g = ctx.createGain(); g.gain.value = 0.045;
-      const lfo = ctx.createOscillator(); lfo.frequency.value = 0.13;
-      const lg = ctx.createGain(); lg.gain.value = 0.02;
-      lfo.connect(lg).connect(g.gain);
-      src.connect(f).connect(g).connect(audio.master);
-      src.start(); lfo.start();
-      audio.murmur = { src, lfo };
-    } else if (!on && audio.murmur) {
-      audio.murmur.src.stop(); audio.murmur.lfo.stop(); audio.murmur = null;
-    }
-  }
+  // ------------------------------------------------------------------ sound: the shared GladSfx module (js/sfx.js)
+  const SFX = root.GladSfx || { on: false, play() {}, strike() {}, excite() {}, toggle() { return 'unsupported'; } };
+  function play(name, ...args) { SFX.play(name, ...args); }
+
 
   // ------------------------------------------------------------------ flying weapons, sparks and slow motion
   // The square of each card's illustration (fractions of the card image): the art box's full height,
@@ -858,8 +825,10 @@
         s.sp.scale.setScalar(0.6 + (s.size - 0.6) * Math.min(1, t * 1.6)); // grows as it flies
       }
     });
-    if (hit) { play('steel', heavy || kill); sparks(to, kill ? 0xff5a3a : 0xffd37a, kill ? 40 : 22); }
-    else play('swish');
+    if (hit) {
+      SFX.strike(keys, { hit: true, swing: false, heavy, kill, armored: state.game && state.game.totalDef(tgt.p) > 0 });
+      sparks(to, kill ? 0xff5a3a : 0xffd37a, kill ? 40 : 22);
+    } else play('swish');
     await tween(320, (t) => { for (const s of sprites) { s.sp.material.opacity = 1 - t; if (!hit) s.sp.position.y -= 0.02; } });
     for (const s of sprites) { scene.remove(s.sp); s.sp.material.dispose(); }
   }
@@ -989,10 +958,10 @@
           if (!current.lunged && big(lethal || current.auto) && !current.final && current.a && current.a.p.glad.alive) { await lunge(current.a, fig, current.auto); current.lunged = true; }
           if (lethal) slowMo(true, current.a, fig);
           if (current.a) await flyWeapons(current.a, fig, { hit: true, heavy: current.auto, kill: lethal });
-          if (current.auto) { floatText(fig, 'AUTO-HIT', 'crit'); cheer(0.55); }
+          if (current.auto) { floatText(fig, 'AUTO-HIT', 'crit'); cheer(0.55); play('roar', 0.6, 0.9); }
           floatText(fig, `−${dmg}`, lethal ? 'kill' : 'hit');
           showSummary(current.ap, p, { kind: 'hit', dmg, auto: current.auto, lethal, detail: current.dmgInfo && current.dmgInfo.detail });
-          if (lethal) play('roar', 1.1, 2.2); cheer(1);
+          if (lethal) play('roar', 1.1, 2.2); cheer(1); play('applause', 2.5);
           await shake(fig);
           if (!lethal && !state.bigOnly) await wait(700); // a beat to read the summary
           if (lethal) { await wait(250); slowMo(false); }
@@ -1021,7 +990,7 @@
       if (!fig) return;
       if (p.glad.alive) {
         floatText(fig, 'SPARED!', 'heal');
-        play('roar', 0.9, 1.4); cheer(0.8);
+        play('roar', 0.9, 1.4); cheer(0.8); play('applause', 2);
         await glow(fig, 0xf0c95c);
       } else if (!fig.fallen) {
         floatText(fig, 'ELIMINATED', 'kill');
@@ -1048,6 +1017,7 @@
 
   // ------------------------------------------------------------------ event helpers the page's io calls
   async function roll(p, v) {
+    play('dice');
     state.lastRoll = { p, v };
     const fig = state.figures.get(p);
     if (fig && !state.bigOnly) floatText(fig, `🎲 ${v}`, 'roll');
@@ -1074,7 +1044,7 @@
     const w = g.players.find((p) => p.glad && p.glad.alive);
     banner(w ? `${esc(w.name)} WINS ARENA ${g.arena}` : `NO WINNER IN ARENA ${g.arena}`, w ? `${esc(D.GLADIATORS[w.glad.key].name)} · ${'🌿'.repeat(w.laurels)}` : 'Nobody is left standing', 'win');
     if (w && state.figures.get(w)) glow(state.figures.get(w), 0xf0c95c, 1600);
-    play('roar', 1.2, 2.4); cheer(1);
+    play('roar', 1.2, 2.4); cheer(1); play('chant'); play('applause', 3);
     play('fanfare');
     await wait(2600);
   }
@@ -1150,13 +1120,7 @@
   curPos.set(Math.sin(cam.yaw) * cam.dist, cam.height, Math.cos(cam.yaw) * cam.dist);
 
   // ------------------------------------------------------------------ public API
-  function toggleSound() {
-    if (!audio.on) {
-      if (!audioStart()) return 'unsupported';
-      audio.on = true; setMurmur(true); play('roar', 0.7, 1.2);
-    } else { audio.on = false; setMurmur(false); }
-    return audio.on;
-  }
+  function toggleSound() { return SFX.toggle(); }
   resize();
   requestAnimationFrame(frame);
   return {
@@ -1164,14 +1128,14 @@
     sync: syncFigures,
     setEnabled(on) {
       state.enabled = !!on;
-      if (!on) { slowMo(false); setMurmur(false); } else { resize(); if (audio.on) setMurmur(true); }
+      if (!on) slowMo(false); else resize();
     },
     get enabled() { return state.enabled; },
     setSpeed(v) { state.speed = v; },
     setBigOnly(v) { state.bigOnly = !!v; },
     toggleOrbit() { cam.auto = !cam.auto; return cam.auto; },
     get orbit() { return cam.auto; },
-    get soundOn() { return audio.on; },
+    get soundOn() { return SFX.on; },
     toggleSound,
     banner,
     cheer,

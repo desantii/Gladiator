@@ -189,14 +189,19 @@
       async showRoll(p, v, why) {
         if (!live()) return never();
         if (a3Visible()) return a3.arena.roll(p, v);
+        sound('dice');
         stage(`<div><span class="die rolling${v === 6 ? ' six' : ''}">${v}</span><div class="lbl">${esc(p.name)} rolls</div><div class="why">${esc(why || '')}</div></div>`);
         await wait(750 * state.speed);
       },
       async showFlip(label, heads) {
         if (!live()) return never();
         if (a3Visible()) return a3.arena.flip(label, heads);
+        sound('coin');
         stage(`<div><span class="coin flipping${heads ? '' : ' tails'}">${heads ? 'HEADS' : 'TAILS'}</span><div class="lbl">Sacred Coin</div><div class="why">${esc(label)}</div></div>`);
         await wait(1200 * state.speed);
+        sound('coinLand', heads);
+        if (/Emperor/.test(label)) { if (heads) { sound('roar', 0.8, 1.3); sound('applause', 2); } else sound('boo'); }
+        else if (/Furor/.test(label) && heads) sound('roar', 0.9, 1.2);
         const v = window.Arena3D.coinVerdict(label, heads);
         const face = window.GLAD_COIN ? (heads ? window.GLAD_COIN.heads : window.GLAD_COIN.tails) : null;
         stage(`<div class="verdict2d ${v.tone}">${face ? `<span class="coinface" style="background-image:url('${esc(face)}')"></span>` : ''}<div class="vt">${v.icon} ${esc(v.title)}</div><div class="vx">${esc(v.text)}</div></div>`);
@@ -206,6 +211,7 @@
         if (!live()) return never();
         if (a3Visible()) return a3.arena.pack(a, t);
         stage(`<div class="pack-moment" role="img" aria-label="Pack Hunt"><div class="pack-dogs">${(() => { const right = a.glad.equipped.some((c) => c.key === 'cerberus') ? 'cerberus' : 'canis'; return FACES.canis && FACES[right] ? `<span class="dog left art" style="background-image:url('${esc(FACES.canis)}')"></span><span class="dog right art ${right}" style="background-image:url('${esc(FACES[right])}')"></span>` : '<span class="dog left">🐕</span><span class="dog right">🐕</span>'; })()}</div><div class="pack-title">PACK HUNT!</div><div class="why">${esc(a.name)}'s hounds strike ${esc(t.name)}: +${RULES.packBonus} damage, armor ignored</div></div>`);
+        sound('growl');
         $('stage').classList.remove('pack-flash'); void $('stage').offsetWidth; $('stage').classList.add('pack-flash');
         await wait(1400 * state.speed);
       },
@@ -217,6 +223,7 @@
         if (!live()) return never();
         if (a3Visible()) return a3.arena.card(kind, d, p);
         if (kind === 'crowd') {
+          sound('roar', 0.7, 1.1); sound(state.game.turn >= RULES.archerTurn ? 'arrows' : 'stones');
           stage(`<div><div class="card stage-card cat-attack">${faceHTML({ type: 'TURN ' + state.game.turn + ' · ALL LIVING', name: d.name, key: 'crowd', icon: d.icon, text: d.text })}</div><div class="why">The arena turns on its fighters</div></div>`);
           await wait(1100 * state.speed);
           return;
@@ -229,6 +236,7 @@
       async arenaEnd(game) {
         if (!live()) return never();
         if (a3Visible()) await a3.arena.arenaEnd(game);
+        else { sound('fanfare'); sound('roar', 1.1, 2.2); sound('chant'); sound('applause', 3); }
         if (!humans().length) { await wait(1500 * state.speed); return; }
         const rows = [...game.players].sort((a, b) => b.laurels - a.laurels)
           .map((p) => `<tr><td>${esc(p.name)}</td><td class="laurels">${laurelHTML(p.laurels, game.laurelsToWin)}</td></tr>`).join('');
@@ -238,6 +246,40 @@
   }
 
   function stage(html) { $('stage').innerHTML = html; }
+  function sound(name, ...args) { if (window.GladSfx) window.GladSfx.play(name, ...args); }
+
+  // Sounds for the 2D view (the 3D arena makes its own while it is showing): each weapon's strike,
+  // the crowd at falls and revivals, Hades' meddling.
+  function hookSounds(g) {
+    const SFX = window.GladSfx;
+    if (!SFX) return;
+    const weaponKeys = (p) => { const w = p.glad.equipped.filter((c) => window.GLAD_DATA.CARDS[c.key].type === 'weapon').map((c) => c.key); return w.length ? w : ['fists']; };
+    let cur = null;
+    const oResolve = g.resolveAttack.bind(g);
+    g.resolveAttack = async (a, t, opt) => {
+      const prev = cur; cur = { a, t };
+      const r = await oResolve(a, t, opt);
+      if (!a3Visible() && r && !r.hit) SFX.strike(weaponKeys(a), { hit: false });
+      cur = prev;
+      return r;
+    };
+    const oDamage = g.takeDamage.bind(g);
+    g.takeDamage = async (p, dmg, src) => {
+      if (!a3Visible() && dmg > 0) {
+        if (src && src.killer && cur && cur.t === p && !src.hades) {
+          const lethal = p.glad.vita - dmg <= 0;
+          SFX.strike(weaponKeys(cur.a), { hit: true, armored: g.totalDef(p) > 0, kill: lethal });
+          SFX.excite(lethal ? 1 : 0.3);
+        } else if (src && src.hades) SFX.play('ghost');
+      }
+      return oDamage(p, dmg, src);
+    };
+    const oZero = g.reachZero.bind(g);
+    g.reachZero = async (p, src) => {
+      if (!a3Visible()) { SFX.play('roar', 1, 1.8); SFX.play('applause', 2.2); }
+      return oZero(p, src);
+    };
+  }
 
   // ------------------------------------------------------------ rendering
   function queueRender() {
@@ -552,6 +594,7 @@
     const io = makeIO(state.gen);
     const g = new Game({ players, laurelsToWin: laurelsToWin || 0 }, io);
     state.game = g;
+    hookSounds(g);
     if (a3.arena) a3.arena.attach(g);
     else if (a3.on) ensureArena().catch(() => {});
     const gen = state.gen;
@@ -638,13 +681,27 @@
   $('btn-3d').onclick = () => setA3(!a3.on);
   $('a3-2d').onclick = () => setA3(false);
   $('a3-big').onchange = (e) => { if (a3.arena) a3.arena.setBigOnly(e.target.checked); };
-  $('a3-sound').onclick = () => {
-    if (!a3.arena) return;
-    const on = a3.arena.toggleSound();
-    if (on === 'unsupported') { $('a3-sound').textContent = 'No sound support'; return; }
-    $('a3-sound').setAttribute('aria-pressed', String(on));
-    $('a3-sound').textContent = on ? '🔊 Sound on' : '🔇 Sound off';
+  // Sound: one setting for the whole game (top bar and the 3D arena's bar). On by default; browsers start it
+  // with the viewer's first click.
+  function syncSoundButtons() {
+    const SFX = window.GladSfx;
+    const on = !!SFX && (SFX.on || SFX.wanted);
+    for (const id of ['btn-sound', 'a3-sound']) {
+      const b = $(id); if (!b) continue;
+      b.setAttribute('aria-pressed', String(on));
+      b.textContent = on ? '🔊 Sound on' : '🔇 Sound off';
+    }
+  }
+  const soundClick = () => {
+    if (!window.GladSfx) return;
+    const r = window.GladSfx.setOn(!window.GladSfx.on);
+    if (r === 'unsupported') { $('btn-sound').textContent = 'No sound support'; return; }
+    syncSoundButtons();
   };
+  $('btn-sound').onclick = soundClick;
+  $('a3-sound').onclick = soundClick;
+  if (window.GladSfx) window.GladSfx.onChange(syncSoundButtons);
+  syncSoundButtons();
   if (a3.on) ensureArena().catch(() => { a3.on = false; updateA3(); });
 
   // ------------------------------------------------------------ wire up
