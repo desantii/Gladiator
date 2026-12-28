@@ -226,6 +226,7 @@
   const stepTex = stoneTexture(1024, 64, 1, [128, 106, 80]);
   stepTex.repeat.set(14, 1);
   const TIERS = 4;
+  const LITE = (root.matchMedia && root.matchMedia('(max-width: 700px)').matches) || (navigator.hardwareConcurrency || 8) <= 4;
   const seats = [];
   const tierMeshes = [];
   for (let tier = 0; tier < TIERS; tier++) {
@@ -238,47 +239,60 @@
     tread.position.y = y - 0.18;
     scene.add(tread);
     tierMeshes.push({ step, tread });
-    const count = 64 + tier * 16;
-    for (let i = 0; i < count; i++) {
-      if (Math.random() < 0.12) continue; // a few empty seats
-      const a = (i / count) * Math.PI * 2 + tier * 0.1 + (Math.random() - 0.5) * 0.03;
-      const rr = r + (Math.random() - 0.5) * 0.25;
-      seats.push({ x: Math.cos(a) * rr, z: Math.sin(a) * rr, y: y - 0.2, rot: Math.atan2(-Math.cos(a), -Math.sin(a)), phase: Math.random() * 6, keen: 0.6 + Math.random() * 0.8, h: 0.9 + Math.random() * 0.2, tier, fillRank: Math.random(), present: true });
+    // two staggered rows on each tier, packed shoulder to shoulder with uneven gaps
+    for (const [row, dr] of [[0, -0.36], [1, 0.3]]) {
+      if (LITE && row === 1 && tier % 2 === 0) continue; // fewer people on phones and low-powered devices
+      const rr0 = r + dr;
+      const count = Math.round((Math.PI * 2 * rr0) / 0.6);
+      for (let k = 0; k < count; k++) {
+        if (Math.random() < 0.07) continue; // the odd empty place
+        const a = ((k + row * 0.5) / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.012;
+        const rr = rr0 + (Math.random() - 0.5) * 0.12;
+        seats.push({
+          x: Math.cos(a) * rr, z: Math.sin(a) * rr, y: y - 0.2 + row * 0.06, rot: Math.atan2(-Math.cos(a), -Math.sin(a)),
+          phase: Math.random() * 6, keen: 0.55 + Math.random() * 0.9, jitter: Math.random() * 0.35, h: 0.88 + Math.random() * 0.24,
+          tier, row, fillRank: Math.random(), present: true,
+        });
+      }
     }
   }
   // Spectators: seated Romans built from smooth shapes. A shaped torso and neck, a toga draped over one
   // shoulder, folded legs, a head with a nose, and one of several hairstyles (short, bald, a bun, a veil),
-  // some with beards. Heads turn to follow the fight; arms bend at the elbow, resting on the lap when calm,
-  // clapping as the action builds and thrown up, fists pumping, at its peak. Every part is one InstancedMesh.
-  const TUNICS = [0x8a2c1f, 0xb8892a, 0x3f6f9e, 0xe8dcc4, 0x6d4a2a, 0x6d2018, 0x4e6577, 0xd4c3a0, 0x5c6b3a, 0x7a3b5e, 0xf2ead8, 0x9a5a2a];
-  const TOGAS = [0xf2ead8, 0xe8dcc4, 0xd9ccb0, 0xf2ead8, 0x8a2c1f, 0x7a3b5e, 0xc9a24a, 0x3f6f9e];
-  const VEILS = [0xe8dcc4, 0x7a3b5e, 0x3f6f9e, 0xb8892a, 0x8a2c1f, 0x5c6b3a];
-  const SKIN = [0xf1c8a0, 0xdcae84, 0xc08a5e, 0x9a6640, 0x70482c, 0xe6b98f, 0xb57d55];
-  const HAIR = [0x1c140e, 0x2e1f14, 0x4a3020, 0x6b4a2e, 0x120c08, 0x3a2618];
+  // some with beards; men, women and a few children, in the muted colours of dyed wool and linen.
+  // Each has an idle habit (hands in the lap, leaning on the knees, arms crossed, chin in hand, chatting
+  // to a neighbour), and some at the back of the top tier stand. Heads follow the fight. Excitement
+  // spreads outward from the action, so the nearest people react first; they clap as it builds, and at
+  // its peak throw their arms up, pump their fists or point at the sand. Every part is one InstancedMesh.
+  const TUNICS = [0xd9cdb3, 0xc8b898, 0xb5a17e, 0xe6dcc6, 0x9a3b2a, 0x8a4a36, 0x7a2e22, 0x4e6a86, 0x5d7a94, 0xc4a24a, 0xa88a3e, 0x6f5038, 0x8a6a48, 0x6b7550, 0x5c6644, 0x3a3128, 0x5e2f4f];
+  const TOGAS = [0xeee6d2, 0xe2d8c0, 0xd6ccb4, 0xeee6d2, 0xe9e0cb, 0x8a3a2a, 0x5e2f4f, 0xb89a48];
+  const VEILS = [0xe2d8c0, 0x6e3a52, 0x4e6a86, 0xa88a3e, 0x8a4a36, 0x6b7550, 0x3a3128];
+  const SKIN = [0xf1c8a0, 0xe6b98f, 0xdcae84, 0xcf9e76, 0xc08a5e, 0xb57d55, 0x9a6640, 0x84553a, 0x70482c];
+  const HAIR = [0x1c140e, 0x2e1f14, 0x4a3020, 0x6b4a2e, 0x120c08, 0x3a2618, 0x8a6a40];
+  const POSES = ['lap', 'lap', 'lean', 'lean', 'cross', 'chin', 'talk', 'talk'];
   const xf = (geo, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => {
     geo.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(sx, sy, sz)));
     return geo;
   };
   // torso: a lathed profile from the hips up to the neck (seated, origin on the seat)
   const torsoProfile = [[0.0, 0.08], [0.15, 0.08], [0.15, 0.16], [0.12, 0.3], [0.15, 0.44], [0.16, 0.5], [0.1, 0.55], [0.045, 0.58], [0.045, 0.64], [0, 0.64]].map(([r, y]) => new THREE.Vector2(r, y));
-  const torsoGeo = xf(new THREE.LatheGeometry(torsoProfile, 14), 0, 0, 0, 0, 0, 0, 1, 1, 0.72);
-  const togaGeo = xf(new THREE.CylinderGeometry(0.03, 0.05, 0.56, 8, 1), 0.02, 0.33, 0.0, 0, 0, 0.62, 1, 1, 3.6); // a broad fold from shoulder to hip
+  const torsoGeo = xf(new THREE.LatheGeometry(torsoProfile, 10), 0, 0, 0, 0, 0, 0, 1, 1, 0.72);
+  const togaGeo = xf(new THREE.CylinderGeometry(0.03, 0.05, 0.56, 6, 1), 0.02, 0.33, 0.0, 0, 0, 0.62, 1, 1, 3.6); // a broad fold from shoulder to hip
   const lapGeo = xf(new THREE.BoxGeometry(0.29, 0.13, 0.32), 0, 0.08, 0.14);
-  const skirtGeo = xf(new THREE.CylinderGeometry(0.16, 0.19, 0.24, 12, 1, true), 0, -0.05, 0.27, 0, 0, 0, 1, 1, 0.55);
+  const skirtGeo = xf(new THREE.CylinderGeometry(0.16, 0.19, 0.24, 8, 1, true), 0, -0.05, 0.27, 0, 0, 0, 1, 1, 0.55);
   const feetGeo = xf(new THREE.BoxGeometry(0.24, 0.05, 0.12), 0, -0.24, 0.33);
   // the head and everything on it share the head's matrix (a pivot at the neck)
-  const headGeo = xf(new THREE.SphereGeometry(0.092, 14, 12), 0, 0.1, 0.005, 0, 0, 0, 0.95, 1.12, 1);
-  const noseGeo = xf(new THREE.ConeGeometry(0.016, 0.04, 6), 0, 0.095, 0.098, Math.PI / 2, 0, 0);
-  const hairShortGeo = xf(new THREE.SphereGeometry(0.097, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.52), 0, 0.115, -0.006, -0.32, 0, 0, 1, 1.1, 1.04);
-  const bunGeo = xf(new THREE.SphereGeometry(0.05, 10, 8), 0, 0.15, -0.09);
-  const veilGeo = xf(new THREE.SphereGeometry(0.115, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62), 0, 0.1, -0.012, -0.35, 0, 0, 1, 1.25, 1.05);
-  const beardGeo = xf(new THREE.SphereGeometry(0.07, 10, 8, 0, Math.PI * 2, Math.PI * 0.45, Math.PI * 0.55), 0, 0.085, 0.022, 0, 0, 0, 1, 1, 0.95);
+  const headGeo = xf(new THREE.SphereGeometry(0.092, 10, 8), 0, 0.1, 0.005, 0, 0, 0, 0.95, 1.12, 1);
+  const noseGeo = xf(new THREE.ConeGeometry(0.016, 0.04, 5), 0, 0.095, 0.098, Math.PI / 2, 0, 0);
+  const hairShortGeo = xf(new THREE.SphereGeometry(0.097, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.52), 0, 0.115, -0.006, -0.32, 0, 0, 1, 1.1, 1.04);
+  const bunGeo = xf(new THREE.SphereGeometry(0.05, 8, 6), 0, 0.15, -0.09);
+  const veilGeo = xf(new THREE.SphereGeometry(0.115, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.62), 0, 0.1, -0.012, -0.35, 0, 0, 1, 1.25, 1.05);
+  const beardGeo = xf(new THREE.SphereGeometry(0.07, 8, 6, 0, Math.PI * 2, Math.PI * 0.45, Math.PI * 0.55), 0, 0.085, 0.022, 0, 0, 0, 1, 1, 0.95);
   // arms: upper arm from the shoulder, forearm from the elbow (each pivots at its top), hand at the wrist
-  const upperGeo = xf(new THREE.CylinderGeometry(0.036, 0.031, 0.2, 8), 0, -0.1, 0);
-  const foreGeo = xf(new THREE.CylinderGeometry(0.03, 0.025, 0.19, 8), 0, -0.095, 0);
-  const handGeo = xf(new THREE.SphereGeometry(0.033, 8, 6), 0, -0.21, 0, 0, 0, 0, 0.9, 1.15, 0.7);
+  const upperGeo = xf(new THREE.CylinderGeometry(0.036, 0.031, 0.2, 6), 0, -0.1, 0);
+  const foreGeo = xf(new THREE.CylinderGeometry(0.03, 0.025, 0.19, 6), 0, -0.095, 0);
+  const handGeo = xf(new THREE.SphereGeometry(0.033, 6, 5), 0, -0.21, 0, 0, 0, 0, 0.9, 1.15, 0.7);
   const N = seats.length;
-  const mat = (o = {}) => new THREE.MeshStandardMaterial({ roughness: 0.9, ...o });
+  const mat = (o = {}) => new THREE.MeshStandardMaterial({ roughness: 0.92, ...o });
   const im = (geo, m) => new THREE.InstancedMesh(geo, m || mat(), N);
   const people = {
     torso: im(torsoGeo), toga: im(togaGeo, mat({ roughness: 1 })), lap: im(lapGeo), skirt: im(skirtGeo, mat({ side: THREE.DoubleSide })), feet: im(feetGeo),
@@ -287,22 +301,30 @@
   };
   const pick = (arr) => arr[(Math.random() * arr.length) | 0];
   const col = new THREE.Color();
+  const vary = (hex, amt = 0.08) => col.set(hex).offsetHSL((Math.random() - 0.5) * 0.02, (Math.random() - 0.5) * 0.08, (Math.random() - 0.5) * amt * 2);
   const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
   seats.forEach((s, i) => {
     const tunic = pick(TUNICS), skin = pick(SKIN), hair = Math.random() < 0.12 ? 0x8a8178 : pick(HAIR);
-    let toga = pick(TOGAS); if (toga === tunic) toga = 0xf2ead8;
-    s.woman = Math.random() < 0.4;
-    s.style = s.woman ? (Math.random() < 0.45 ? 'veil' : 'bun') : (Math.random() < 0.15 ? 'bald' : 'short');
-    s.beard = !s.woman && Math.random() < 0.35;
-    s.toga = Math.random() < 0.7;
-    s.broad = s.woman ? 0.88 + Math.random() * 0.1 : 0.95 + Math.random() * 0.15;
+    let toga = pick(TOGAS); if (toga === tunic) toga = 0xeee6d2;
+    s.child = Math.random() < 0.06;
+    s.woman = !s.child && Math.random() < 0.4;
+    s.style = s.woman ? (Math.random() < 0.45 ? 'veil' : 'bun') : (s.child ? 'short' : Math.random() < 0.15 ? 'bald' : 'short');
+    s.beard = !s.woman && !s.child && Math.random() < 0.35;
+    s.toga = !s.child && Math.random() < 0.6;
+    s.broad = s.child ? 0.75 : s.woman ? 0.86 + Math.random() * 0.1 : 0.92 + Math.random() * 0.22;
+    if (s.child) s.h = 0.72;
+    s.stand = s.tier === TIERS - 1 && s.row === 1 && Math.random() < 0.3;
+    s.pose = s.stand ? pick(['cross', 'hang', 'hang']) : pick(POSES);
+    s.pointer = Math.random() < 0.18;
+    s.talkSide = Math.random() < 0.5 ? -1 : 1;
     s.look = 0; s.lookPitch = 0;
-    for (const k of ['torso', 'upperL', 'upperR', 'lap', 'skirt']) people[k].setColorAt(i, col.set(tunic));
-    people.toga.setColorAt(i, col.set(toga));
-    people.feet.setColorAt(i, col.set(0x5b3a22));
-    for (const k of ['head', 'nose', 'foreL', 'foreR', 'handL', 'handR']) people[k].setColorAt(i, col.set(skin));
+    for (const k of ['torso', 'upperL', 'upperR', 'lap', 'skirt']) people[k].setColorAt(i, vary(tunic));
+    people.toga.setColorAt(i, vary(toga, 0.05));
+    people.feet.setColorAt(i, vary(0x5b3a22));
+    const sk = vary(skin, 0.04).clone();
+    for (const k of ['head', 'nose', 'foreL', 'foreR', 'handL', 'handR']) people[k].setColorAt(i, sk);
     for (const k of ['hair', 'bun', 'beard']) people[k].setColorAt(i, col.set(hair));
-    people.veil.setColorAt(i, col.set(pick(VEILS)));
+    people.veil.setColorAt(i, vary(pick(VEILS)));
     // unused parts are scaled to nothing once, and never touched again
     if (!s.toga) people.toga.setMatrixAt(i, ZERO);
     if (s.style !== 'bun') people.bun.setMatrixAt(i, ZERO);
@@ -318,32 +340,57 @@
   const headM = new THREE.Matrix4(), upM = new THREE.Matrix4(), foreM = new THREE.Matrix4();
   let crowdExcite = 0; // 0 calm … 1 on their feet
   function cheer(level) { crowdExcite = Math.max(crowdExcite, level); }
+  // the recent history of the crowd's excitement, in 50 ms steps, so that each person can react a little late
+  const HIST = new Float32Array(48);
+  let histT = 0;
   let crowdTick = 0;
   const lookAt = new THREE.Vector3();
+  // calm arm poses: [shoulder forward, shoulder out, elbow bend, forearm inward] for the left (−1) and right (+1) arm
+  function calmArm(s, side, now) {
+    switch (s.pose) {
+      case 'lean': return [-0.75, 0.15, -0.85, 0.25];
+      case 'cross': return [-0.4, 0.22, -1.45, 1.15];
+      case 'hang': return [0.02, 0.1, -0.15, 0];
+      case 'chin': return side === 1 ? [-0.75, 0.1, -2.45, 0.35] : [-0.35, 0.12, -1.2, 0];
+      case 'talk': {
+        const on = Math.sin(now / 2300 + s.phase) > 0.2;
+        return side === s.talkSide && on ? [-0.6, 0.25, -1.4 + Math.sin(now / 260 + s.phase) * 0.35, 0.1] : [-0.35, 0.12, -1.2, 0];
+      }
+      default: return [-0.35, 0.12, -1.2, 0];
+    }
+  }
   function animateCrowd(now, dt) {
     crowdExcite = Math.max(0, crowdExcite - dt * 0.3);
-    if (crowdExcite < 0.02 && (crowdTick++ % 2)) return; // calm crowd: update every other frame
-    const e = crowdExcite;
+    histT += dt;
+    while (histT >= 0.05) { histT -= 0.05; HIST.copyWithin(1, 0); HIST[0] = crowdExcite; }
+    let any = 0; for (let h = 0; h < HIST.length; h++) any = Math.max(any, HIST[h]);
+    if (any < 0.02 && (crowdTick++ % 2)) return; // a calm crowd: update every other frame
     lookAt.copy(cam.focus ? cam.focus.target : curTarget);
     const follow = Math.min(1, dt * 3);
     seats.forEach((s, i) => {
       if (!s.present) return; // hidden by the arena's theme (matrices zeroed when the theme was applied)
       const fidget = reduceMotion ? 0 : Math.sin(now / 1300 + s.phase) * 0.03;
-      const k = e * s.keen;
-      const rise = reduceMotion ? 0 : Math.min(1, k * 1.7); // 0 seated … 1 standing
+      // excitement reaches people further from the action a little later
+      const dx = lookAt.x - s.x, dz = lookAt.z - s.z;
+      const delay = Math.sqrt(dx * dx + dz * dz) * 0.035 + s.jitter;
+      const k = HIST[Math.min(HIST.length - 1, (delay / 0.05) | 0)] * s.keen;
+      const rise = reduceMotion ? (s.stand ? 1 : 0) : Math.min(1, (s.stand ? 1 : 0) + k * 1.7); // 0 seated … 1 standing
       const jump = reduceMotion ? 0 : k * Math.max(0, Math.sin(now / 150 + s.phase)) * 0.16;
+      const lean = s.pose === 'lean' ? 0.3 * (1 - Math.min(1, k * 2)) : 0;
       dummy.position.set(s.x, s.y + rise * 0.17 + jump, s.z);
-      dummy.rotation.set(-rise * 0.08 + fidget * 0.5, s.rot, fidget * 0.4);
+      dummy.rotation.set(-rise * 0.08 + lean + fidget * 0.5, s.rot, fidget * 0.4);
       dummy.scale.set(s.broad, s.h, s.broad);
       dummy.updateMatrix();
       for (const b of BODY) people[b].setMatrixAt(i, dummy.matrix);
       if (s.toga) people.toga.setMatrixAt(i, dummy.matrix);
-      // the head turns toward the action (within what a neck allows) and tips down to the sand
-      let want = Math.atan2(lookAt.x - s.x, lookAt.z - s.z) - s.rot;
+      // the head turns toward the action (within what a neck allows), or to a neighbour while chatting
+      let want = Math.atan2(dx, dz) - s.rot;
       want = Math.atan2(Math.sin(want), Math.cos(want));
+      if (s.pose === 'talk' && k < 0.15 && Math.sin(now / 2300 + s.phase) > 0.2) want = s.talkSide * 1.0;
       want = Math.max(-1.1, Math.min(1.1, want));
       s.look += (want - s.look) * follow;
-      s.lookPitch += ((reduceMotion ? 0.3 : 0.32 - k * 0.25) - s.lookPitch) * follow;
+      const pitchWant = (s.pose === 'chin' ? 0.42 : s.pose === 'lean' ? 0.15 : 0.32) - k * 0.25 - lean * 0.6;
+      s.lookPitch += ((reduceMotion ? 0.3 : pitchWant) - s.lookPitch) * follow;
       loc.position.set(0, 0.6, 0.0);
       loc.rotation.set(s.lookPitch, s.look, fidget);
       loc.scale.set(1, 1, 1);
@@ -354,22 +401,27 @@
       else if (s.style === 'bun') people.bun.setMatrixAt(i, headM);
       else if (s.style === 'veil') people.veil.setMatrixAt(i, headM);
       if (s.beard) people.beard.setMatrixAt(i, headM);
-      // arms: rest → clap → cheer
+      // arms: the person's habit → clapping → arms up (or pointing at the sand)
       const clap = reduceMotion ? 0 : Math.min(1, Math.max(0, (k - 0.12) * 4)) * (1 - Math.min(1, Math.max(0, (k - 0.45) * 3)));
       const up = reduceMotion ? 0 : Math.min(1, Math.max(0, (k - 0.45) * 3));
+      const calm = 1 - clap - up;
       const beat = Math.sin(now / 105 + s.phase);
       for (const [U, F, H, side] of [[people.upperL, people.foreL, people.handL, -1], [people.upperR, people.foreR, people.handR, 1]]) {
-        // shoulder: rest = down and a little forward; clap = forward; cheer = up and out
-        const sx = -0.35 * (1 - clap - up) - 1.15 * clap - 0.3 * up;
-        const sz = side * (0.12 * (1 - up) + up * (2.5 + Math.sin(now / 130 + s.phase + side) * 0.15)) - side * clap * 0.35;
+        const [csx, csz, cex, cez] = calmArm(s, side, now);
+        const point = s.pointer && side === 1;
+        // shoulder
+        const usx = point ? -1.45 : -0.3, usz = point ? 0.1 : 2.5 + Math.sin(now / 130 + s.phase + side) * 0.15;
+        const sx = csx * calm - 1.15 * clap + usx * up;
+        const sz = side * (csz * calm + usz * up) - side * clap * 0.35;
         loc.position.set(0.155 * side, 0.5, 0.0);
-        loc.rotation.set(sx, 0, sz);
+        loc.rotation.set(sx, point ? s.look * 0.6 * up : 0, sz);
         loc.updateMatrix();
         upM.multiplyMatrices(dummy.matrix, loc.matrix);
         U.setMatrixAt(i, upM);
-        // elbow: rest = forearm forward onto the lap; clap = forearms up, hands meeting on the beat; cheer = fist pumps
-        const ex = -1.2 * (1 - clap - up) - 0.9 * clap - (0.25 + Math.max(0, beat) * 0.6) * up;
-        const ez = clap * side * (-0.55 + Math.max(0, beat) * 0.35);
+        // elbow
+        const uex = point ? -0.05 : -(0.25 + Math.max(0, beat) * 0.6);
+        const ex = cex * calm - 0.9 * clap + uex * up;
+        const ez = side * (-cez * calm + clap * (-0.55 + Math.max(0, beat) * 0.35));
         loc.position.set(0, -0.2, 0);
         loc.rotation.set(ex, 0, ez);
         loc.updateMatrix();
@@ -546,6 +598,7 @@
     for (const m of Object.values(people)) m.instanceMatrix.needsUpdate = true;
     crowdTick = 0;
     buildDecor(v);
+    clearStains(); // fresh sand for a new venue
     return v;
   }
 
@@ -956,6 +1009,63 @@
     const ws = p.glad.equipped.filter((c) => D.CARDS[c.key].type === 'weapon').map((c) => c.key);
     return ws.length ? ws : ['fists'];
   }
+  // Blood: a spray of droplets from the wounded fighter, and stains left on the sand that stay for the rest
+  // of the arena (cleared when the venue changes). Killing blows spray and stain more.
+  const stains = new THREE.Group();
+  scene.add(stains);
+  const splatTex = [];
+  function makeSplat() {
+    const N = 128, c = document.createElement('canvas');
+    c.width = c.height = N;
+    const g = c.getContext('2d');
+    const blob = (x, y, r, a) => { g.fillStyle = `rgba(110,10,8,${a})`; g.beginPath(); g.ellipse(x, y, r, r * (0.7 + Math.random() * 0.5), Math.random() * 3, 0, Math.PI * 2); g.fill(); };
+    for (let i = 0; i < 7; i++) blob(N / 2 + (Math.random() - 0.5) * 30, N / 2 + (Math.random() - 0.5) * 30, 10 + Math.random() * 16, 0.55);
+    for (let i = 0; i < 26; i++) { const a = Math.random() * Math.PI * 2, d = 25 + Math.random() * 35; blob(N / 2 + Math.cos(a) * d, N / 2 + Math.sin(a) * d, 1.5 + Math.random() * 4, 0.7); }
+    const t = new THREE.CanvasTexture(c);
+    t.encoding = THREE.sRGBEncoding;
+    return t;
+  }
+  function stain(x, z, size) {
+    if (!splatTex.length) for (let i = 0; i < 4; i++) splatTex.push(makeSplat());
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshStandardMaterial({ map: splatTex[(Math.random() * splatTex.length) | 0], transparent: true, depthWrite: false, roughness: 0.35, opacity: 0 }));
+    m.rotation.set(-Math.PI / 2, 0, Math.random() * Math.PI * 2);
+    m.position.set(x, 0.012 + stains.children.length * 0.0004, z);
+    stains.add(m);
+    tween(500, (t) => { m.material.opacity = 0.85 * t; }); // soaks in
+    while (stains.children.length > 80) { const o = stains.children.shift(); o.geometry.dispose(); o.material.dispose(); }
+  }
+  function clearStains() { while (stains.children.length) { const o = stains.children.pop(); o.geometry.dispose(); o.material.dispose(); } }
+  function bleed(fig, from, kill) {
+    const pos = fig.group.position.clone().setY(1.3);
+    const away = pos.clone().sub(from).setY(0).normalize(); // the spray flies on, away from the blow
+    const count = kill ? 70 : 34;
+    const geo = new THREE.BufferGeometry();
+    const pts = new Float32Array(count * 3), vel = [];
+    for (let i = 0; i < count; i++) {
+      pts.set([pos.x, pos.y, pos.z], i * 3);
+      vel.push(new THREE.Vector3(away.x * (1 + Math.random() * 2.5) + (Math.random() - 0.5) * 1.6, 0.6 + Math.random() * 2.2, away.z * (1 + Math.random() * 2.5) + (Math.random() - 0.5) * 1.6));
+    }
+    geo.setAttribute('position', new THREE.BufferAttribute(pts, 3));
+    const mat = new THREE.PointsMaterial({ color: 0x8a0d08, size: kill ? 0.13 : 0.1, transparent: true });
+    const p = new THREE.Points(geo, mat);
+    scene.add(p);
+    const landed = new Set();
+    tween(kill ? 900 : 650, (t) => {
+      const T = t * 1.1;
+      for (let i = 0; i < count; i++) {
+        const v = vel[i];
+        const y = pos.y + v.y * T - 4.9 * T * T;
+        pts[i * 3] = pos.x + v.x * T; pts[i * 3 + 2] = pos.z + v.z * T;
+        pts[i * 3 + 1] = Math.max(0.02, y);
+        if (y <= 0.02 && !landed.has(i)) { landed.add(i); if (i % (kill ? 6 : 9) === 0) stain(pts[i * 3], pts[i * 3 + 2], 0.25 + Math.random() * 0.35); }
+      }
+      geo.attributes.position.needsUpdate = true;
+      mat.opacity = t < 0.75 ? 1 : 1 - (t - 0.75) * 4;
+    }).then(() => { scene.remove(p); geo.dispose(); mat.dispose(); });
+    // the pool under the fighter
+    stain(pos.x + away.x * 0.5 + (Math.random() - 0.5) * 0.4, pos.z + away.z * 0.5 + (Math.random() - 0.5) * 0.4, kill ? 1.6 : 0.6 + Math.random() * 0.4);
+  }
+
   function sparks(pos, color, count = 22) {
     const geo = new THREE.BufferGeometry();
     const pts = new Float32Array(count * 3), vel = [];
@@ -1133,6 +1243,7 @@
           if (!current.lunged && big(lethal || current.auto) && !current.final && current.a && current.a.p.glad.alive) { await lunge(current.a, fig, current.auto); current.lunged = true; }
           if (lethal) slowMo(true, current.a, fig);
           if (current.a) await flyWeapons(current.a, fig, { hit: true, heavy: current.auto, kill: lethal });
+          bleed(fig, current.a ? current.a.group.position : new THREE.Vector3(), lethal);
           if (current.auto) { floatText(fig, 'AUTO-HIT', 'crit'); cheer(0.55); play('roar', 0.6, 0.9); }
           floatText(fig, `−${dmg}`, lethal ? 'kill' : 'hit');
           showSummary(current.ap, p, { kind: 'hit', dmg, auto: current.auto, lethal, detail: current.dmgInfo && current.dmgInfo.detail });
