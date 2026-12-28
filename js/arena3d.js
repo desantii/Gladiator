@@ -62,12 +62,12 @@
   // ------------------------------------------------------------------ arena: sand, stone wall, stands, crowd
   // Sand: grain at several scales, footprints, drag and rake marks, old blood, darker under the wall.
   // The same canvas doubles as a bump map so the surface catches the light.
-  function sandTextures() {
+  function sandTextures(base = '#b8935c', blood = 1) {
     const N = 1024;
     const c = document.createElement('canvas');
     c.width = c.height = N;
     const g = c.getContext('2d');
-    g.fillStyle = '#b8935c';
+    g.fillStyle = base;
     g.fillRect(0, 0, N, N);
     const blob = (x, y, r, col) => {
       const gr = g.createRadialGradient(x, y, 0, x, y, r);
@@ -124,7 +124,7 @@
       }
     }
     // old blood, soaked in
-    for (let i = 0; i < 9; i++) {
+    for (let i = 0; i < 9 * blood; i++) {
       const x = Math.random() * N, y = Math.random() * N;
       for (let k = 0; k < 6; k++) blob(x + (Math.random() - 0.5) * 40, y + (Math.random() - 0.5) * 40, 6 + Math.random() * 22, `rgba(95,28,18,${0.12 + Math.random() * 0.15})`);
     }
@@ -170,6 +170,29 @@
     return t;
   }
 
+  // Timber: vertical planks with grain and nail heads (the training school's palisade).
+  function woodTexture(w, h, tint) {
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const g = c.getContext('2d');
+    const pw = 40;
+    for (let x = 0; x < w; x += pw) {
+      const l = 0.8 + Math.random() * 0.35, [r, gg, b] = tint;
+      g.fillStyle = `rgb(${r * l | 0},${gg * l | 0},${b * l | 0})`;
+      g.fillRect(x, 0, pw - 3, h);
+      for (let k = 0; k < 14; k++) { g.strokeStyle = `rgba(40,25,12,${0.1 + Math.random() * 0.15})`; g.lineWidth = 1; const gx = x + 3 + Math.random() * (pw - 8); g.beginPath(); g.moveTo(gx, 0); g.bezierCurveTo(gx + 3, h * 0.3, gx - 3, h * 0.6, gx + 1, h); g.stroke(); }
+      g.fillStyle = 'rgba(20,12,6,.6)'; g.fillRect(x + pw - 3, 0, 3, h);
+      g.fillStyle = '#2a2018'; for (const y of [h * 0.18, h * 0.8]) { g.beginPath(); g.arc(x + pw / 2, y, 2.5, 0, Math.PI * 2); g.fill(); }
+    }
+    const grad = g.createLinearGradient(0, h * 0.7, 0, h);
+    grad.addColorStop(0, 'rgba(30,20,12,0)'); grad.addColorStop(1, 'rgba(30,20,12,0.5)');
+    g.fillStyle = grad; g.fillRect(0, h * 0.7, w, h * 0.3);
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = THREE.RepeatWrapping;
+    t.encoding = THREE.sRGBEncoding;
+    return t;
+  }
+
   const ARENA_R = 11;
   const sand = sandTextures();
   const floor = new THREE.Mesh(new THREE.CircleGeometry(ARENA_R + 0.4, 96), new THREE.MeshStandardMaterial({ map: sand.map, bumpMap: sand.bump, bumpScale: 0.035, roughness: 1 }));
@@ -204,6 +227,7 @@
   stepTex.repeat.set(14, 1);
   const TIERS = 4;
   const seats = [];
+  const tierMeshes = [];
   for (let tier = 0; tier < TIERS; tier++) {
     const r = ARENA_R + 1.2 + tier * 1.3, y = 2.3 + tier * 0.9;
     const step = new THREE.Mesh(new THREE.CylinderGeometry(r + 0.6, r + 0.6, 0.35, 96, 1, true), new THREE.MeshStandardMaterial({ map: stepTex, color: 0xb0a08a, side: THREE.BackSide }));
@@ -213,12 +237,13 @@
     tread.rotation.x = -Math.PI / 2;
     tread.position.y = y - 0.18;
     scene.add(tread);
+    tierMeshes.push({ step, tread });
     const count = 64 + tier * 16;
     for (let i = 0; i < count; i++) {
       if (Math.random() < 0.12) continue; // a few empty seats
       const a = (i / count) * Math.PI * 2 + tier * 0.1 + (Math.random() - 0.5) * 0.03;
       const rr = r + (Math.random() - 0.5) * 0.25;
-      seats.push({ x: Math.cos(a) * rr, z: Math.sin(a) * rr, y: y - 0.2, rot: Math.atan2(-Math.cos(a), -Math.sin(a)), phase: Math.random() * 6, keen: 0.6 + Math.random() * 0.8, h: 0.9 + Math.random() * 0.2 });
+      seats.push({ x: Math.cos(a) * rr, z: Math.sin(a) * rr, y: y - 0.2, rot: Math.atan2(-Math.cos(a), -Math.sin(a)), phase: Math.random() * 6, keen: 0.6 + Math.random() * 0.8, h: 0.9 + Math.random() * 0.2, tier, fillRank: Math.random(), present: true });
     }
   }
   // Spectators: seated Romans built from smooth shapes. A shaped torso and neck, a toga draped over one
@@ -302,6 +327,7 @@
     lookAt.copy(cam.focus ? cam.focus.target : curTarget);
     const follow = Math.min(1, dt * 3);
     seats.forEach((s, i) => {
+      if (!s.present) return; // hidden by the arena's theme (matrices zeroed when the theme was applied)
       const fidget = reduceMotion ? 0 : Math.sin(now / 1300 + s.phase) * 0.03;
       const k = e * s.keen;
       const rise = reduceMotion ? 0 : Math.min(1, k * 1.7); // 0 seated … 1 standing
@@ -356,7 +382,8 @@
   }
 
   // Light: dusk sky plus flickering torches.
-  scene.add(new THREE.HemisphereLight(0x8a7055, 0x1a120c, 0.55));
+  const hemi = new THREE.HemisphereLight(0x8a7055, 0x1a120c, 0.55);
+  scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xffe2b0, 0.9);
   sun.position.set(8, 18, 6);
   sun.castShadow = true;
@@ -376,7 +403,150 @@
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 1, 6), new THREE.MeshStandardMaterial({ color: 0x3a2a18 }));
     post.position.set(pos.x, pos.y - 0.6, pos.z);
     scene.add(post);
-    torches.push({ light, flame, seed: Math.random() * 10 });
+    torches.push({ light, flame, post, seed: Math.random() * 10 });
+  }
+  let torchPower = 1;
+
+  // ------------------------------------------------------------------ the venues: each arena of a game is fought somewhere new
+  // Sky dome: a vertical gradient from the horizon to the zenith.
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(95, 32, 16), new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false,
+    uniforms: { top: { value: new THREE.Color(0x120c08) }, horizon: { value: new THREE.Color(0x2a1a10) } },
+    vertexShader: 'varying float vY; void main(){ vY = normalize(position).y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+    fragmentShader: 'uniform vec3 top; uniform vec3 horizon; varying float vY; void main(){ gl_FragColor = vec4(mix(horizon, top, smoothstep(-0.05, 0.6, vY)), 1.0); }',
+  }));
+  scene.add(sky);
+  const decor = new THREE.Group(); // banners, awning, columns, palms: rebuilt for each venue
+  scene.add(decor);
+  const VENUES = [
+    { name: 'The Ludus of Capua', sub: 'The training yard of the gladiator school. A handful of trainers and buyers watch.',
+      sand: '#c9b07a', blood: 0.3, wall: { wood: [140, 98, 58] }, step: [120, 96, 66], tread: 0x6a5238, coping: 0x5a4028,
+      skyTop: 0x6d93b8, skyHorizon: 0xe0c9a0, fog: 0xd8c4a0, fogNear: 30, fogFar: 70, hemi: [0xbfd2e6, 0x4a3a28, 0.85], sun: [0xfff1d8, 1.15, [12, 20, -4]],
+      torches: 0, tiers: 2, fill: 0.45, banners: [], awning: null, columns: false, palms: 0 },
+    { name: 'The Amphitheatre of Pompeii', sub: 'Golden evening light over the oldest stone arena in Italy.',
+      sand: '#c4945a', blood: 0.8, wall: { stone: [176, 122, 86] }, step: [160, 112, 80], tread: 0x7a5a40, coping: 0x8a6a3a,
+      skyTop: 0x3b4f7a, skyHorizon: 0xf09a50, fog: 0xc98455, fogNear: 28, fogFar: 62, hemi: [0xffb27a, 0x2a1a10, 0.7], sun: [0xffb066, 1.1, [-14, 9, 8]],
+      torches: 0.5, tiers: 3, fill: 0.8, banners: [0x9a2418, 0xd4a63a], awning: null, columns: false, palms: 0 },
+    { name: 'The Colosseum of Rome', sub: 'Fifty thousand Romans under the great awning. The Emperor is watching.',
+      sand: '#d8c49a', blood: 1, wall: { stone: [214, 204, 186] }, step: [200, 190, 172], tread: 0x9a8e7a, coping: 0xc9a24a,
+      skyTop: 0x3d74b8, skyHorizon: 0xb8d0e6, fog: 0xbcd0e0, fogNear: 34, fogFar: 80, hemi: [0xdfeaff, 0x5a4a38, 0.9], sun: [0xfff6e6, 1.25, [6, 22, 10]],
+      torches: 0, tiers: 4, fill: 1, banners: [0x5a1f6e, 0xd4a63a], awning: [0x9a2418, 0xf2ead8], columns: true, palms: 0 },
+    { name: 'The Night Games', sub: 'Ludi nocturni: the sand lit only by torches, the crowd restless in the dark.',
+      sand: '#9c7a4c', blood: 1.4, wall: { stone: [96, 84, 74] }, step: [86, 76, 68], tread: 0x3e342c, coping: 0x6a5232,
+      skyTop: 0x050812, skyHorizon: 0x1a2440, fog: 0x0c1020, fogNear: 22, fogFar: 50, hemi: [0x4a5a8a, 0x120c08, 0.5], sun: [0x9fb4e0, 0.45, [-6, 20, -10]],
+      torches: 1.8, tiers: 4, fill: 0.85, banners: [0x1f3a2a, 0x8a2c1f], awning: null, columns: false, palms: 0 },
+    { name: 'The Arena of Carthage', sub: 'Desert heat and burning sand on the African shore.',
+      sand: '#d89a55', blood: 0.7, wall: { stone: [196, 150, 98] }, step: [186, 140, 92], tread: 0x8a6440, coping: 0x14868c,
+      skyTop: 0x4a8ac0, skyHorizon: 0xf2cf92, fog: 0xe8c48a, fogNear: 30, fogFar: 72, hemi: [0xffe0b0, 0x6a4020, 0.95], sun: [0xfff0c8, 1.35, [10, 24, 2]],
+      torches: 0, tiers: 3, fill: 0.7, banners: [0x14868c, 0xd4a63a], awning: [0x14868c, 0xf2ead8], columns: false, palms: 8 },
+  ];
+  const sandCache = new Map();
+  let venueIndex = -1;
+  function venueFor(arenaNo) { return VENUES[(Math.max(1, arenaNo) - 1) % VENUES.length]; }
+  function disposeGroup(gr) { while (gr.children.length) { const c = gr.children.pop(); c.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); } }
+  function buildDecor(v) {
+    disposeGroup(decor);
+    const topR = ARENA_R + 1.2 + (v.tiers - 1) * 1.3 + 0.6, topY = 2.3 + (v.tiers - 1) * 0.9;
+    // banners hanging over the arena wall
+    if (v.banners.length) {
+      const n = 16;
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2 + 0.1;
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 1.5), new THREE.MeshStandardMaterial({ color: v.banners[i % v.banners.length], roughness: 1, side: THREE.DoubleSide }));
+        m.position.set(Math.cos(a) * (ARENA_R + 0.3), 1.45, Math.sin(a) * (ARENA_R + 0.3));
+        m.lookAt(0, 1.45, 0);
+        const trim = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 0.12), new THREE.MeshStandardMaterial({ color: 0xd4a63a, roughness: 0.6, metalness: 0.3, side: THREE.DoubleSide }));
+        trim.position.set(0, -0.62, 0.01);
+        m.add(trim);
+        decor.add(m);
+      }
+    }
+    // columns along the top of the stands
+    if (v.columns) {
+      const n = 40, mat = new THREE.MeshStandardMaterial({ color: 0xe6dccb, roughness: 0.7 });
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        const c = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 3.2, 10), mat.clone());
+        c.position.set(Math.cos(a) * (topR + 0.5), topY + 1.4, Math.sin(a) * (topR + 0.5));
+        decor.add(c);
+      }
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(topR + 0.5, 0.25, 6, 96), new THREE.MeshStandardMaterial({ color: 0xe6dccb, roughness: 0.7 }));
+      ring.rotation.x = Math.PI / 2; ring.position.y = topY + 3.05;
+      decor.add(ring);
+    }
+    // the velarium: a striped awning over the stands, open over the sand
+    if (v.awning) {
+      const n = 24;
+      for (let i = 0; i < n; i++) {
+        const a0 = (i / n) * Math.PI * 2, a1 = ((i + 1) / n) * Math.PI * 2;
+        // a strip of a cone: high at the outer columns, lower toward the open centre
+        const geo = new THREE.CylinderGeometry(topR + 1, ARENA_R + 0.6, 1.4, 3, 1, true, a0, a1 - a0);
+        const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: v.awning[i % 2], roughness: 1, side: THREE.FrontSide })); // the funnel's underside only
+        m.position.y = topY + 2.6;
+        decor.add(m);
+      }
+    }
+    // palm trees beyond the walls
+    for (let i = 0; i < v.palms; i++) {
+      const a = (i / v.palms) * Math.PI * 2 + 0.4, r = topR + 4 + Math.random() * 3;
+      const palm = new THREE.Group();
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.3, 7, 8), new THREE.MeshStandardMaterial({ color: 0x7a5a38, roughness: 1 }));
+      trunk.position.y = 3.5; trunk.rotation.z = (Math.random() - 0.5) * 0.2;
+      palm.add(trunk);
+      for (let k = 0; k < 7; k++) {
+        const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.35, 3.2, 4), new THREE.MeshStandardMaterial({ color: 0x3f6b2a, roughness: 1 }));
+        leaf.position.y = 7; leaf.rotation.set(1.9, (k / 7) * Math.PI * 2, 0); leaf.translateY(1.4);
+        palm.add(leaf);
+      }
+      palm.position.set(Math.cos(a) * r, topY - 2, Math.sin(a) * r);
+      decor.add(palm);
+    }
+  }
+  function applyVenue(arenaNo) {
+    const idx = (Math.max(1, arenaNo) - 1) % VENUES.length;
+    if (idx === venueIndex) return null;
+    venueIndex = idx;
+    const v = VENUES[idx];
+    if (!sandCache.has(idx)) sandCache.set(idx, sandTextures(v.sand, v.blood));
+    const sd = sandCache.get(idx);
+    floor.material.map = sd.map; floor.material.bumpMap = sd.bump; floor.material.needsUpdate = true;
+    const wt = v.wall.wood ? woodTexture(1024, 128, v.wall.wood) : stoneTexture(1024, 128, 3, v.wall.stone);
+    wt.repeat.set(v.wall.wood ? 14 : 10, 1);
+    if (wall.material.map) wall.material.map.dispose();
+    wall.material.map = wt; wall.material.needsUpdate = true;
+    coping.material.color.set(v.coping);
+    const st = stoneTexture(1024, 64, 1, v.step); st.repeat.set(14, 1);
+    tierMeshes.forEach((t, k) => {
+      const show = k < v.tiers;
+      t.step.visible = show; t.tread.visible = show;
+      if (t.step.material.map) t.step.material.map.dispose();
+      t.step.material.map = k === 0 ? st : st.clone(); t.step.material.map.needsUpdate = true; t.step.material.color.set(0xffffff); t.step.material.needsUpdate = true;
+      t.tread.material.color.set(v.tread);
+    });
+    sky.material.uniforms.top.value.set(v.skyTop);
+    sky.material.uniforms.horizon.value.set(v.skyHorizon);
+    scene.background.set(v.skyHorizon);
+    scene.fog.color.set(v.fog); scene.fog.near = v.fogNear; scene.fog.far = v.fogFar;
+    hemi.color.set(v.hemi[0]); hemi.groundColor.set(v.hemi[1]); hemi.intensity = v.hemi[2];
+    sun.color.set(v.sun[0]); sun.intensity = v.sun[1]; sun.position.set(...v.sun[2]);
+    torchPower = v.torches;
+    for (const t of torches) { const on = v.torches > 0; t.light.visible = on; t.flame.visible = on; t.post.visible = true; }
+    // the crowd: only the tiers in use, filled to the venue's crowd size
+    seats.forEach((s, i) => {
+      s.present = s.tier < v.tiers && s.fillRank < v.fill;
+      if (!s.present) for (const m of Object.values(people)) m.setMatrixAt(i, ZERO);
+      else { // parts a person never wears stay hidden
+        if (!s.toga) people.toga.setMatrixAt(i, ZERO);
+        if (s.style !== 'bun') people.bun.setMatrixAt(i, ZERO);
+        if (s.style !== 'veil') people.veil.setMatrixAt(i, ZERO);
+        if (s.style !== 'short') people.hair.setMatrixAt(i, ZERO);
+        if (!s.beard) people.beard.setMatrixAt(i, ZERO);
+      }
+    });
+    for (const m of Object.values(people)) m.instanceMatrix.needsUpdate = true;
+    crowdTick = 0;
+    buildDecor(v);
+    return v;
   }
 
   // ------------------------------------------------------------------ figures (paper miniatures)
@@ -460,6 +630,11 @@
   function syncFigures() {
     const g = state.game;
     if (!g) return;
+    if (g.arena && g.arena !== state.venueArena) {
+      state.venueArena = g.arena;
+      const v = applyVenue(g.arena);
+      if (v && state.enabled) banner(`ARENA ${g.arena} · ${esc(v.name.toUpperCase())}`, esc(v.sub), 'coin', Math.max(2500, 4000 * state.speed));
+    }
     const n = g.players.length;
     g.players.forEach((p, i) => {
       let fig = state.figures.get(p);
@@ -535,12 +710,12 @@
     f.el.style.top = s.y + 'px';
   }
 
-  function banner(text, sub, cls) {
+  function banner(text, sub, cls, ms) {
     const el = opts.banner;
     el.className = `banner show ${cls || ''}`;
     el.innerHTML = `<div class="bt">${text}</div>${sub ? `<div class="bs">${sub}</div>` : ''}`;
     clearTimeout(banner.t);
-    banner.t = setTimeout(() => { el.className = 'banner'; }, Math.max(900, 1500 * state.speed));
+    banner.t = setTimeout(() => { el.className = 'banner'; }, ms || Math.max(900, 1500 * state.speed));
   }
 
   // ------------------------------------------------------------------ animation helpers
@@ -1063,6 +1238,7 @@
     slowMo(false);
     clearFigures();
     state.game = g;
+    state.venueArena = 0;
     hookGame(g, state.gen);
     syncFigures();
   }
@@ -1109,7 +1285,7 @@
     }
     for (const t of torches) {
       const fl = 0.8 + Math.sin(now / 90 + t.seed) * 0.1 + Math.random() * 0.12;
-      t.light.intensity = fl;
+      t.light.intensity = fl * torchPower;
       t.flame.scale.setScalar(0.85 + fl * 0.2);
     }
     animateCrowd(now, dt);
@@ -1136,6 +1312,7 @@
     toggleOrbit() { cam.auto = !cam.auto; return cam.auto; },
     get orbit() { return cam.auto; },
     get soundOn() { return SFX.on; },
+    overview() { cam.focus = { target: new THREE.Vector3(0, 1, 0), yaw: cam.yaw, dist: 24, height: 15 }; }, // a wide view of the whole venue
     toggleSound,
     banner,
     cheer,
