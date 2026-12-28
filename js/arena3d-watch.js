@@ -76,4 +76,5 @@
 
   start();
   window.__arena = arena.state; // for testing
+  window.__arenaApi = arena;
 })();

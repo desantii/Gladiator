@@ -30,62 +30,220 @@
   scene.fog = new THREE.Fog(0x120c08, 26, 48);
   const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 200);
 
-  // Sand floor with a procedural texture.
-  function sandTexture() {
+  // ------------------------------------------------------------------ arena: sand, stone wall, stands, crowd
+  // Sand: grain at several scales, footprints, drag and rake marks, old blood, darker under the wall.
+  // The same canvas doubles as a bump map so the surface catches the light.
+  function sandTextures() {
+    const N = 1024;
     const c = document.createElement('canvas');
-    c.width = c.height = 512;
+    c.width = c.height = N;
     const g = c.getContext('2d');
-    g.fillStyle = '#b48f58';
-    g.fillRect(0, 0, 512, 512);
-    for (let i = 0; i < 9000; i++) {
+    g.fillStyle = '#b8935c';
+    g.fillRect(0, 0, N, N);
+    const blob = (x, y, r, col) => {
+      const gr = g.createRadialGradient(x, y, 0, x, y, r);
+      gr.addColorStop(0, col); gr.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+    };
+    // broad drifts, then medium patches (drawn wrapped so the texture tiles seamlessly)
+    const wrap = (fn) => { for (const dx of [-N, 0, N]) for (const dy of [-N, 0, N]) fn(dx, dy); };
+    for (let i = 0; i < 40; i++) {
+      const x = Math.random() * N, y = Math.random() * N, r = 120 + Math.random() * 220;
+      const col = Math.random() < 0.5 ? `rgba(214,180,120,${0.12 + Math.random() * 0.12})` : `rgba(140,104,60,${0.1 + Math.random() * 0.12})`;
+      wrap((dx, dy) => blob(x + dx, y + dy, r, col));
+    }
+    for (let i = 0; i < 260; i++) {
+      const x = Math.random() * N, y = Math.random() * N, r = 14 + Math.random() * 46;
+      const col = Math.random() < 0.5 ? `rgba(230,200,145,${0.08 + Math.random() * 0.1})` : `rgba(120,88,50,${0.08 + Math.random() * 0.1})`;
+      wrap((dx, dy) => blob(x + dx, y + dy, r, col));
+    }
+    // fine grain
+    for (let i = 0; i < 60000; i++) {
       const v = Math.random();
-      g.fillStyle = v < 0.5 ? `rgba(120,85,45,${Math.random() * 0.25})` : `rgba(240,215,160,${Math.random() * 0.25})`;
-      g.fillRect(Math.random() * 512, Math.random() * 512, 1 + Math.random() * 2, 1 + Math.random() * 2);
+      g.fillStyle = v < 0.45 ? `rgba(95,68,38,${0.15 + Math.random() * 0.25})` : v < 0.9 ? `rgba(245,222,175,${0.12 + Math.random() * 0.25})` : `rgba(60,45,30,${0.3 + Math.random() * 0.3})`;
+      const sz = Math.random() < 0.97 ? 1 + Math.random() * 1.5 : 2 + Math.random() * 2.5;
+      g.fillRect(Math.random() * N, Math.random() * N, sz, sz);
     }
-    for (let i = 0; i < 30; i++) { // rake marks and old blood
-      g.strokeStyle = i < 24 ? 'rgba(150,110,60,0.18)' : 'rgba(110,30,20,0.18)';
-      g.lineWidth = 2 + Math.random() * 6;
-      g.beginPath();
-      const x = Math.random() * 512, y = Math.random() * 512;
-      g.moveTo(x, y);
-      g.quadraticCurveTo(x + Math.random() * 80 - 40, y + Math.random() * 80 - 40, x + Math.random() * 160 - 80, y + Math.random() * 160 - 80);
-      g.stroke();
+    // rake arcs and drag marks
+    for (let i = 0; i < 26; i++) {
+      g.strokeStyle = `rgba(130,96,55,${0.12 + Math.random() * 0.12})`;
+      g.lineWidth = 2 + Math.random() * 3;
+      const x = Math.random() * N, y = Math.random() * N, len = 80 + Math.random() * 200, a = Math.random() * Math.PI;
+      for (let k = 0; k < 4; k++) { // a rake leaves parallel lines
+        const o = k * 7;
+        g.beginPath();
+        g.moveTo(x + Math.cos(a + 1.57) * o, y + Math.sin(a + 1.57) * o);
+        g.quadraticCurveTo(x + Math.cos(a) * len * 0.5 + 30, y + Math.sin(a) * len * 0.5 + o, x + Math.cos(a) * len + Math.cos(a + 1.57) * o, y + Math.sin(a) * len + Math.sin(a + 1.57) * o);
+        g.stroke();
+      }
     }
+    // footprints: little paired ovals along wandering paths
+    for (let path = 0; path < 14; path++) {
+      let x = Math.random() * N, y = Math.random() * N, a = Math.random() * Math.PI * 2;
+      for (let step = 0; step < 18; step++) {
+        a += (Math.random() - 0.5) * 0.5;
+        x += Math.cos(a) * 22; y += Math.sin(a) * 22;
+        const side = step % 2 ? 1 : -1;
+        g.save();
+        g.translate(x + Math.cos(a + 1.57) * 6 * side, y + Math.sin(a + 1.57) * 6 * side);
+        g.rotate(a);
+        g.fillStyle = 'rgba(105,76,42,0.22)';
+        g.beginPath(); g.ellipse(0, 0, 7, 3.6, 0, 0, Math.PI * 2); g.fill();
+        g.fillStyle = 'rgba(240,215,165,0.12)';
+        g.beginPath(); g.ellipse(-1, -2, 6, 1.6, 0, 0, Math.PI * 2); g.fill();
+        g.restore();
+      }
+    }
+    // old blood, soaked in
+    for (let i = 0; i < 9; i++) {
+      const x = Math.random() * N, y = Math.random() * N;
+      for (let k = 0; k < 6; k++) blob(x + (Math.random() - 0.5) * 40, y + (Math.random() - 0.5) * 40, 6 + Math.random() * 22, `rgba(95,28,18,${0.12 + Math.random() * 0.15})`);
+    }
+    const map = new THREE.CanvasTexture(c);
+    map.wrapS = map.wrapT = THREE.RepeatWrapping;
+    map.repeat.set(3, 3);
+    map.encoding = THREE.sRGBEncoding;
+    map.anisotropy = renderer.capabilities.getMaxAnisotropy ? Math.min(8, renderer.capabilities.getMaxAnisotropy()) : 1;
+    const bump = new THREE.CanvasTexture(c);
+    bump.wrapS = bump.wrapT = THREE.RepeatWrapping;
+    bump.repeat.set(3, 3);
+    return { map, bump };
+  }
+  // Stone: rows of dressed blocks with mortar, weathering and a dark stain line at the bottom.
+  function stoneTexture(w, h, rows, tint) {
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const g = c.getContext('2d');
+    g.fillStyle = '#5b4a37';
+    g.fillRect(0, 0, w, h);
+    const rh = h / rows;
+    for (let r = 0; r < rows; r++) {
+      let x = r % 2 ? -rh : 0;
+      while (x < w) {
+        const bw = rh * (1.6 + Math.random() * 1.4);
+        const l = 0.85 + Math.random() * 0.3;
+        const [cr, cg, cb] = tint;
+        g.fillStyle = `rgb(${cr * l | 0},${cg * l | 0},${cb * l | 0})`;
+        g.fillRect(x + 2, r * rh + 2, bw - 4, rh - 4);
+        for (let k = 0; k < 40; k++) { // weathering
+          g.fillStyle = `rgba(${Math.random() < 0.5 ? '40,30,20' : '230,215,185'},${Math.random() * 0.12})`;
+          g.fillRect(x + Math.random() * bw, r * rh + Math.random() * rh, 2 + Math.random() * 6, 1 + Math.random() * 3);
+        }
+        x += bw;
+      }
+    }
+    const grad = g.createLinearGradient(0, h * 0.7, 0, h);
+    grad.addColorStop(0, 'rgba(30,20,12,0)'); grad.addColorStop(1, 'rgba(30,20,12,0.55)');
+    g.fillStyle = grad; g.fillRect(0, h * 0.7, w, h * 0.3);
     const t = new THREE.CanvasTexture(c);
-    t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.repeat.set(4, 4);
+    t.wrapS = THREE.RepeatWrapping;
     t.encoding = THREE.sRGBEncoding;
     return t;
   }
+
   const ARENA_R = 11;
-  const floor = new THREE.Mesh(new THREE.CircleGeometry(ARENA_R, 64), new THREE.MeshStandardMaterial({ map: sandTexture(), roughness: 1 }));
+  const sand = sandTextures();
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(ARENA_R + 0.4, 96), new THREE.MeshStandardMaterial({ map: sand.map, bumpMap: sand.bump, bumpScale: 0.035, roughness: 1 }));
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
   scene.add(floor);
+  // the sand darkens toward the wall, where it is shaded and trampled
+  const edgeShade = new THREE.Mesh(new THREE.RingGeometry(ARENA_R - 2.6, ARENA_R + 0.4, 96, 1), new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    uniforms: { inner: { value: ARENA_R - 2.6 }, outer: { value: ARENA_R + 0.4 } },
+    vertexShader: 'varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+    fragmentShader: 'uniform float inner; uniform float outer; varying vec2 vP; void main(){ float d = (length(vP)-inner)/(outer-inner); gl_FragColor = vec4(0.16,0.10,0.05, smoothstep(0.0,1.0,d)*0.45); }',
+  }));
+  edgeShade.rotation.x = -Math.PI / 2;
+  edgeShade.position.y = 0.01;
+  scene.add(edgeShade);
 
-  // Arena wall and tiered stands with a crowd of little figures.
-  const wall = new THREE.Mesh(new THREE.CylinderGeometry(ARENA_R + 0.3, ARENA_R + 0.3, 2.2, 64, 1, true), new THREE.MeshStandardMaterial({ color: 0x6b5236, roughness: 0.9, side: THREE.BackSide }));
+  // Arena wall: dressed stone with a bronze-coloured coping.
+  const wallTex = stoneTexture(1024, 128, 3, [150, 124, 92]);
+  wallTex.repeat.set(10, 1);
+  const wall = new THREE.Mesh(new THREE.CylinderGeometry(ARENA_R + 0.4, ARENA_R + 0.4, 2.2, 96, 1, true), new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.95, side: THREE.BackSide }));
   wall.position.y = 1.1;
   wall.receiveShadow = true;
   scene.add(wall);
-  const crowdColors = [0x8a2c1f, 0xb8892a, 0x3f6f9e, 0xe8dcc4, 0x5b3a1c, 0x6d2018, 0x4e6577, 0xd4a63a];
-  const crowdGeo = new THREE.BoxGeometry(0.35, 0.6, 0.3);
-  const crowd = [];
-  for (let tier = 0; tier < 4; tier++) {
+  const coping = new THREE.Mesh(new THREE.TorusGeometry(ARENA_R + 0.45, 0.12, 6, 96), new THREE.MeshStandardMaterial({ color: 0x8a6a3a, roughness: 0.6, metalness: 0.3 }));
+  coping.rotation.x = Math.PI / 2;
+  coping.position.y = 2.22;
+  scene.add(coping);
+
+  // Stands: stone tiers, and a crowd of little people (instanced, so hundreds cost little).
+  const stepTex = stoneTexture(1024, 64, 1, [128, 106, 80]);
+  stepTex.repeat.set(14, 1);
+  const TIERS = 4;
+  const seats = [];
+  for (let tier = 0; tier < TIERS; tier++) {
     const r = ARENA_R + 1.2 + tier * 1.3, y = 2.3 + tier * 0.9;
-    const step = new THREE.Mesh(new THREE.CylinderGeometry(r + 0.6, r + 0.6, 0.35, 64, 1, true), new THREE.MeshStandardMaterial({ color: 0x4a3828, side: THREE.BackSide }));
+    const step = new THREE.Mesh(new THREE.CylinderGeometry(r + 0.6, r + 0.6, 0.35, 96, 1, true), new THREE.MeshStandardMaterial({ map: stepTex, color: 0xb0a08a, side: THREE.BackSide }));
     step.position.y = y - 0.35;
     scene.add(step);
-    const count = 60 + tier * 14;
+    const tread = new THREE.Mesh(new THREE.RingGeometry(r - 0.7, r + 0.6, 96, 1), new THREE.MeshStandardMaterial({ color: 0x6e5a44, roughness: 1, side: THREE.DoubleSide }));
+    tread.rotation.x = -Math.PI / 2;
+    tread.position.y = y - 0.18;
+    scene.add(tread);
+    const count = 64 + tier * 16;
     for (let i = 0; i < count; i++) {
-      const a = (i / count) * Math.PI * 2 + tier * 0.1;
-      const m = new THREE.Mesh(crowdGeo, new THREE.MeshStandardMaterial({ color: crowdColors[(i * 7 + tier) % crowdColors.length], roughness: 1 }));
-      m.position.set(Math.cos(a) * r, y, Math.sin(a) * r);
-      m.userData.base = y;
-      m.userData.phase = Math.random() * 6;
-      scene.add(m);
-      crowd.push(m);
+      if (Math.random() < 0.12) continue; // a few empty seats
+      const a = (i / count) * Math.PI * 2 + tier * 0.1 + (Math.random() - 0.5) * 0.03;
+      const rr = r + (Math.random() - 0.5) * 0.25;
+      seats.push({ x: Math.cos(a) * rr, z: Math.sin(a) * rr, y: y - 0.2, rot: Math.atan2(-Math.cos(a), -Math.sin(a)), phase: Math.random() * 6, keen: 0.6 + Math.random() * 0.8, h: 0.9 + Math.random() * 0.2 });
     }
+  }
+  const TUNICS = [0x8a2c1f, 0xb8892a, 0x3f6f9e, 0xe8dcc4, 0x6d4a2a, 0x6d2018, 0x4e6577, 0xd4c3a0, 0x5c6b3a, 0x7a3b5e, 0xf2ead8, 0x9a5a2a];
+  const SKIN = [0xf1c8a0, 0xdcae84, 0xc08a5e, 0x9a6640, 0x70482c, 0xe6b98f];
+  const bodyGeo = new THREE.CylinderGeometry(0.13, 0.21, 0.52, 8); bodyGeo.translate(0, 0.26, 0);
+  const headGeo = new THREE.SphereGeometry(0.105, 10, 8); headGeo.translate(0, 0.64, 0);
+  const armGeo = new THREE.BoxGeometry(0.06, 0.3, 0.06); armGeo.translate(0, -0.15, 0); // pivots at the shoulder
+  const crowdBody = new THREE.InstancedMesh(bodyGeo, new THREE.MeshStandardMaterial({ roughness: 1 }), seats.length);
+  const crowdHead = new THREE.InstancedMesh(headGeo, new THREE.MeshStandardMaterial({ roughness: 0.9 }), seats.length);
+  const armMat = new THREE.MeshStandardMaterial({ roughness: 1 });
+  const crowdArmL = new THREE.InstancedMesh(armGeo, armMat, seats.length);
+  const crowdArmR = new THREE.InstancedMesh(armGeo, armMat, seats.length);
+  const col = new THREE.Color();
+  seats.forEach((s, i) => {
+    const tunic = TUNICS[(Math.random() * TUNICS.length) | 0];
+    crowdBody.setColorAt(i, col.set(tunic));
+    crowdArmL.setColorAt(i, col.set(tunic));
+    crowdArmR.setColorAt(i, col.set(tunic));
+    crowdHead.setColorAt(i, col.set(SKIN[(Math.random() * SKIN.length) | 0]));
+  });
+  for (const m of [crowdBody, crowdHead, crowdArmL, crowdArmR]) { m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(m); }
+  const dummy = new THREE.Object3D();
+  const armLocal = new THREE.Object3D();
+  const armMatrix = new THREE.Matrix4();
+  let crowdExcite = 0; // 0 calm … 1 on their feet
+  function cheer(level) { crowdExcite = Math.max(crowdExcite, level); }
+  function animateCrowd(now, dt) {
+    crowdExcite = Math.max(0, crowdExcite - dt * 0.35);
+    const e = crowdExcite;
+    seats.forEach((s, i) => {
+      const sway = reduceMotion ? 0 : Math.sin(now / 900 + s.phase) * 0.04;
+      const jump = reduceMotion ? 0 : e * s.keen * Math.max(0, Math.sin(now / 140 + s.phase)) * 0.28;
+      const stand = Math.min(1, e * 1.6) * 0.12 * s.keen; // they rise from their seats
+      dummy.position.set(s.x, s.y + jump + stand, s.z);
+      dummy.rotation.set(0, s.rot + sway, sway * 0.5);
+      dummy.scale.set(1, s.h, 1);
+      dummy.updateMatrix();
+      crowdBody.setMatrixAt(i, dummy.matrix);
+      crowdHead.setMatrixAt(i, dummy.matrix);
+      // arms: hanging at their sides when calm, thrown up in a V (and waving) when cheering
+      const raise = reduceMotion ? 0 : Math.min(1, Math.max(0, (e * s.keen - 0.25) * 2.5));
+      const wave = raise * Math.sin(now / 120 + s.phase) * 0.25;
+      for (const [mesh, side] of [[crowdArmL, -1], [crowdArmR, 1]]) {
+        armLocal.position.set(0.15 * side, 0.47, 0);
+        armLocal.rotation.set(0, 0, side * (0.12 + raise * (Math.PI - 0.55) + wave * side));
+        armLocal.updateMatrix();
+        armMatrix.multiplyMatrices(dummy.matrix, armLocal.matrix);
+        mesh.setMatrixAt(i, armMatrix);
+      }
+    });
+    crowdBody.instanceMatrix.needsUpdate = true;
+    crowdHead.instanceMatrix.needsUpdate = true;
+    crowdArmL.instanceMatrix.needsUpdate = true;
+    crowdArmR.instanceMatrix.needsUpdate = true;
   }
 
   // Light: dusk sky plus flickering torches.
@@ -131,6 +289,9 @@
     return t;
   }
 
+  // Each Gladiator's base has its own colour (also used on their name label).
+  const BASE_COLORS = [0xb3261e, 0x2456b3, 0x1f8a4c, 0xd4a017, 0x7b3fa8, 0x14868c];
+  const BASE_CSS = ['#b3261e', '#2456b3', '#1f8a4c', '#d4a017', '#7b3fa8', '#14868c'];
   function seatPosition(i, n) {
     const a = (i / n) * Math.PI * 2 - Math.PI / 2;
     const r = n <= 2 ? 3.2 : 4.6;
@@ -150,7 +311,7 @@
     const back = new THREE.Mesh(new THREE.PlaneGeometry(W + 0.14, H + 0.14), new THREE.MeshStandardMaterial({ color: 0x5b3a1c, roughness: 0.9 }));
     back.position.set(0, H / 2 + 0.25, -0.01);
     back.rotation.y = Math.PI;
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.85, 0.22, 24), new THREE.MeshStandardMaterial({ color: 0x3a2a18, roughness: 0.7, metalness: 0.2 }));
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.85, 0.22, 32), new THREE.MeshStandardMaterial({ color: BASE_COLORS[i % BASE_COLORS.length], roughness: 0.45, metalness: 0.25 }));
     base.position.y = 0.11;
     base.castShadow = true;
     base.receiveShadow = true;
@@ -164,6 +325,7 @@
     const hud = document.createElement('div');
     hud.className = 'hud';
     opts.huds.appendChild(hud);
+    hud.style.setProperty('--pc', BASE_CSS[i % BASE_CSS.length]);
     const fig = { p, group, card, art, ring, home, hud, key: null, glad: undefined, fallen: false };
     setFigureGladiator(fig);
     return fig;
@@ -458,7 +620,7 @@
       return { m, start };
     });
     banner('PACK HUNT!', `${esc(att.p.name)}'s hounds strike · +${D.RULES.packBonus} damage, armor ignored`, 'pack');
-    play('growl');
+    play('growl'); cheer(0.6);
     const end = tgt.group.position.clone().setY(0.6);
     await tween(700, (t) => {
       for (const d of dogs) {
@@ -756,10 +918,10 @@
           if (!current.lunged && big(lethal || current.auto) && !current.final && current.a && current.a.p.glad.alive) { await lunge(current.a, fig, current.auto); current.lunged = true; }
           if (lethal) slowMo(true, current.a, fig);
           if (current.a) await flyWeapons(current.a, fig, { hit: true, heavy: current.auto, kill: lethal });
-          if (current.auto) { floatText(fig, 'AUTO-HIT', 'crit'); }
+          if (current.auto) { floatText(fig, 'AUTO-HIT', 'crit'); cheer(0.55); }
           floatText(fig, `−${dmg}`, lethal ? 'kill' : 'hit');
           showSummary(current.ap, p, { kind: 'hit', dmg, auto: current.auto, lethal, detail: current.dmgInfo && current.dmgInfo.detail });
-          if (lethal) play('roar', 1.1, 2.2);
+          if (lethal) play('roar', 1.1, 2.2); cheer(1);
           await shake(fig);
           if (!lethal && !state.bigOnly) await wait(700); // a beat to read the summary
           if (lethal) { await wait(250); slowMo(false); }
@@ -787,7 +949,7 @@
       if (!fig) return;
       if (p.glad.alive) {
         floatText(fig, 'SPARED!', 'heal');
-        play('roar', 0.9, 1.4);
+        play('roar', 0.9, 1.4); cheer(0.8);
         await glow(fig, 0xf0c95c);
       } else if (!fig.fallen) {
         floatText(fig, 'ELIMINATED', 'kill');
@@ -803,7 +965,7 @@
       const archers = g.turn === D.RULES.archerTurn;
       banner(archers ? "THE EMPEROR'S ARCHERS" : 'THE CROWD GROWS RESTLESS', archers ? 'Every living Gladiator loses 30 VITA' : 'Stones rain down: every living Gladiator loses 10 VITA', 'crowd');
       cam.focus = { target: new THREE.Vector3(0, 1, 0), yaw: cam.yaw, dist: 19, height: 11 };
-      play('roar', 0.8, 1.2);
+      play('roar', 0.8, 1.2); cheer(0.7);
       play(archers ? 'arrows' : 'stones');
       await volley(archers ? 'arrows' : 'stones', g.living().map(figOf).filter(Boolean));
       const r = await oCrowd();
@@ -823,7 +985,7 @@
     banner('THE SACRED COIN', `${esc(label)}`, 'coin');
     play('coin');
     await flipCoin(heads);
-    play('coinLand', heads);
+    play('coinLand', heads); cheer(heads ? 0.7 : 0.4);
     if (!heads && /Emperor/.test(label)) play('boo');
     banner(heads ? 'HEADS' : 'TAILS', esc(label), heads ? 'heal' : 'kill');
     await wait(500);
@@ -840,7 +1002,7 @@
     const w = g.players.find((p) => p.glad && p.glad.alive);
     banner(w ? `${esc(w.name)} WINS ARENA ${g.arena}` : `NO WINNER IN ARENA ${g.arena}`, w ? `${esc(D.GLADIATORS[w.glad.key].name)} · ${'🌿'.repeat(w.laurels)}` : 'Nobody is left standing', 'win');
     if (w && state.figures.get(w)) glow(state.figures.get(w), 0xf0c95c, 1600);
-    play('roar', 1.2, 2.4);
+    play('roar', 1.2, 2.4); cheer(1);
     play('fanfare');
     await wait(2600);
   }
@@ -907,7 +1069,7 @@
       t.light.intensity = fl;
       t.flame.scale.setScalar(0.85 + fl * 0.2);
     }
-    if (!reduceMotion) for (const m of crowd) m.position.y = m.userData.base + Math.max(0, Math.sin(now / 260 + m.userData.phase)) * 0.06;
+    animateCrowd(now, dt);
     placeHuds();
     renderer.render(scene, camera);
     requestAnimationFrame(frame);
@@ -939,6 +1101,7 @@
     get soundOn() { return audio.on; },
     toggleSound,
     banner,
+    cheer,
     roll, flip, card, pack, arenaEnd,
     resize,
     state,
